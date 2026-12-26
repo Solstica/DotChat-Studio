@@ -8,9 +8,14 @@ function ensureQueue(w){
  w.db.exec(`CREATE TABLE IF NOT EXISTS v10_sync_config(id INTEGER PRIMARY KEY CHECK(id=1),mode TEXT NOT NULL,repo TEXT, cooldown_until INTEGER NOT NULL DEFAULT 0);
  INSERT OR IGNORE INTO v10_sync_config(id,mode) VALUES(1,'local');
  CREATE TABLE IF NOT EXISTS v10_outbox(session TEXT PRIMARY KEY REFERENCES sessions(id), generation INTEGER NOT NULL DEFAULT 0,
- state TEXT NOT NULL DEFAULT 'LOCAL_SAVED', due_ms INTEGER, batch_start INTEGER,
+ state TEXT NOT NULL DEFAULT 'LOCAL_SAVED', due_ms INTEGER, batch_start INTEGER, attempted_generation INTEGER NOT NULL DEFAULT -1,
  enrolled INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, requested INTEGER NOT NULL DEFAULT 0,
  attempts INTEGER NOT NULL DEFAULT 0, owner INTEGER, last_success INTEGER, revision TEXT, error TEXT);`);
+ // Additive migration for early V10 alpha databases, including concurrent worker opens.
+ if(!w.db.prepare('PRAGMA table_info(v10_outbox)').all().some(c=>c.name==='attempted_generation')){
+  try{w.db.exec('ALTER TABLE v10_outbox ADD COLUMN attempted_generation INTEGER NOT NULL DEFAULT -1')}
+  catch(e){if(!w.db.prepare('PRAGMA table_info(v10_outbox)').all().some(c=>c.name==='attempted_generation'))throw e}
+ }
 }
 function settings(w){
  ensureQueue(w);return w.db.prepare('SELECT mode,repo,cooldown_until FROM v10_sync_config WHERE id=1').get();
@@ -85,11 +90,17 @@ function candidates(w,now){
  FROM v10_outbox q JOIN sessions s ON s.id=q.session WHERE s.state IN ('active','archived')
  AND (q.owner IS NOT NULL OR (q.due_ms IS NOT NULL AND q.due_ms<=?) OR EXISTS(SELECT 1 FROM events WHERE session=q.session AND state='pending'))
  ORDER BY coalesce(q.due_ms,0),q.session`).all(now).filter(r=>{
-  if(r.owner!==null)return !alive(r.owner);
-  // On a crash between message save and enqueue, pending events persist. Blocked work still permits a local checkpoint.
+  if(r.owner!==null&&alive(r.owner))return false;
+  // Never spin on a permanently dirty or broken checkpoint. A remote-only
+  // blocker may accept exactly one local checkpoint attempt per new generation.
+  if(['CONFLICT','FAILED'].includes(r.state)){
+   if(['checkpoint_conflict','checkpoint_failed'].includes(r.error))return false;
+   return !!(r.pending&&r.generation>r.attempted_generation);
+  }
+  if(r.owner!==null)return true;
+  // On a crash between message save and enqueue, pending events persist.
   if(r.due_ms!==null&&r.due_ms>now)return false;
   if(r.pending)return true;
-  if(['CONFLICT','FAILED'].includes(r.state))return false;
   return !!(r.due_ms!==null&&(r.enrolled&&!r.paused&&c.mode!=='local'&&(c.mode==='auto'||r.requested)&&c.cooldown_until<=now||r.state==='CHECKPOINT_PENDING'));
  })
 }
@@ -98,7 +109,7 @@ function claim(w,now){
  return w.tx(()=>{
   const r=candidates(w,now)[0];if(!r)return null;
   const stale=r.owner!==null;
-  w.db.prepare("UPDATE v10_outbox SET owner=?,state=CASE WHEN state IN ('CONFLICT','FAILED') THEN state ELSE 'CHECKPOINT_PENDING' END,due_ms=NULL WHERE session=?").run(process.pid,r.session);
+  w.db.prepare("UPDATE v10_outbox SET owner=?,attempted_generation=generation,state=CASE WHEN state IN ('CONFLICT','FAILED') THEN state ELSE 'CHECKPOINT_PENDING' END,due_ms=NULL WHERE session=?").run(process.pid,r.session);
   return {...r,stale}
  })
 }
@@ -112,7 +123,8 @@ function retryDelay(err,n,now){
 }
 function failure(err){
  const msg=String(err?.message??'');
- if(/Remote branch differs|External branch change|uncommitted edits/i.test(msg))return ['CONFLICT','revision_conflict',false];
+ if(/External branch change|uncommitted edits/i.test(msg))return ['CONFLICT','checkpoint_conflict',false];
+ if(/Remote branch differs/i.test(msg))return ['CONFLICT','revision_conflict',false];
  if(/credential found|Unexpected committed path|Non-regular committed|history exceeds/i.test(msg))return ['FAILED','history_audit_failed',false];
  if(/Private visibility|private repository|remote binding|not authorized|session binding|sync not authorized|Visibility changed/i.test(msg)||[401,403].includes(err?.status))return ['FAILED','authorization_or_visibility',false];
  if([408,429,503].includes(err?.status)||err?.retryable===true||/Git operation failed|Remote revision unconfirmed|network|offline/i.test(msg))return ['OFFLINE','remote_unavailable',true];
@@ -136,10 +148,11 @@ function guardedAdapter(w,sid,repo,adapter){
 }
 function drain(w,{adapter=githubRemote(),now=Date.now()}={}){
  ensureQueue(w);const job=claim(w,now);if(!job)return null;const sid=job.session;
- let status='CHECKPOINTED',error=null,attempts=job.attempts,next=null,remote=null;
+ let status='CHECKPOINTED',error=null,attempts=job.attempts,next=null,remote=null,phase='checkpoint';
  try{
   // After crash, w.checkpoint verifies previous parent and checkpoint marker. Nothing is replayed remotely.
   if(w.status(sid).pending||!w.row(sid).checkpoint)w.checkpoint(sid);
+  phase='remote';
   const cfg=settings(w),r=w.db.prepare('SELECT * FROM v10_outbox WHERE session=?').get(sid),
    blocked=['CONFLICT','FAILED'].includes(job.state);
   if(blocked){status=job.state;error=job.error}
@@ -153,7 +166,7 @@ function drain(w,{adapter=githubRemote(),now=Date.now()}={}){
    }
   }else{attempts=0}
  }catch(e){
-  const [st,code,canRetry]=e.queuePaused?['CHECKPOINTED',null,false]:failure(e);status=st;error=code;attempts=e.queuePaused?0:attempts+1;
+  const [st,code,canRetry]=e.queuePaused?['CHECKPOINTED',null,false]:phase==='checkpoint'?(failure(e)[0]==='CONFLICT'?['CONFLICT','checkpoint_conflict',false]:['FAILED','checkpoint_failed',false]):failure(e);status=st;error=code;attempts=e.queuePaused?0:attempts+1;
   if(canRetry&&attempts<MAX_ATTEMPTS){
    next=Math.min(Number.MAX_SAFE_INTEGER,now+retryDelay(e,attempts,now));
    if(e.status===429||e.status===503||e.retryAfter!==undefined||e.retry_after!==undefined)

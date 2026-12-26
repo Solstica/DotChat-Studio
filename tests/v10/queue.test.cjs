@@ -87,3 +87,16 @@ test('changed remote or local Git URL rewrite stops sync before network adapter'
  assert.equal(q.drain(w,{adapter:a,now:future()}).state,'FAILED');
  assert.equal(a.verifyCalls,0);assert.equal(a.pushes,0)
 });
+test('dirty worktree checkpoint conflict does not spin across repeated ready, drain or restart and other branch proceeds',t=>{
+ const f=fixture(t),w=f.w,s=w.create(),other=w.create(),a=mock();
+ msg(w,s);q.enqueue(w,s.id,{immediate:true});fs.writeFileSync(path.join(w.worktree(s.id),'synthetic-untracked.txt'),'preserve');
+ assert.equal(q.drain(w,{adapter:a,now:future()}).state,'CONFLICT');assert(q.queueStatus(w,s.id).pending>0);
+ for(let i=0;i<5;i++){assert.equal(q.ready(w,future()),false);assert.equal(q.drain(w,{adapter:a,now:future()}),null)}
+ msg(w,s,'u2');q.enqueue(w,s.id,{immediate:true});assert.equal(q.ready(w,future()),false);
+ msg(w,other,'u1');q.enqueue(w,other.id,{immediate:true});
+ const r=f.restart();assert(q.ready(r,future()));assert.equal(q.drain(r,{adapter:a,now:future()}).session,other.id);
+ assert.equal(q.ready(r,future()),false);assert(q.queueStatus(r,s.id).pending>0);assert.equal(a.pushes,0);
+ // Only explicit retry after repair should resume the conflicted checkpoint.
+ fs.unlinkSync(path.join(r.worktree(s.id),'synthetic-untracked.txt'));q.retry(r,s.id);
+ assert.equal(q.drain(r,{adapter:a,now:future()}).state,'CHECKPOINTED');assert.equal(q.queueStatus(r,s.id).pending,0)
+});
