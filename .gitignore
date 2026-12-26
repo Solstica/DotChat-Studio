@@ -1,0 +1,7 @@
+*
+!.gitignore
+!README.md
+!workspace.js
+!studio-repo.cjs
+!sync.cjs
+!test.cjs
