@@ -24,6 +24,7 @@ test('actual patched local session + bridge routes; mock only the upstream trans
  if(fs.existsSync(path.join(host,'route-state.cjs')))files.push('route-state.cjs')
  if(fs.existsSync(path.join(host,'v7-routes.cjs')))files.push('v7-routes.cjs','v7-git.cjs','v7-files.cjs','v7-worker.cjs')
  if(fs.existsSync(path.join(host,'v71-shell.cjs')))files.push('v71-shell.cjs')
+ const hasV9=fs.existsSync(path.join(host,'studio-v9/host.cjs'));if(hasV9)files.push('studio-v9/git.cjs','studio-v9/workspace.cjs','studio-v9/host.cjs')
  for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.copyFileSync(path.join(host,f),path.join(dir,f))}
  let mode='ok',routeMode='spawn',clock=0,last=null
  const routingActive=fs.existsSync(path.join(host,'route-state.cjs'))
@@ -80,7 +81,7 @@ test('actual patched local session + bridge routes; mock only the upstream trans
  const temp=http.createServer()
  temp.listen(0,'127.0.0.1');await once(temp,'listening');const port=temp.address().port;await stop(temp)
  child=spawn(process.execPath,['server.mjs'],{cwd:dir,env:{
-  ...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),HOME:dir,USERPROFILE:dir,
+  PATH:process.env.PATH,...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),HOME:dir,USERPROFILE:dir,
   DOT_PORT:String(bridge.address().port),UI_PORT:String(port),DOT_SERVER_SCRIPT:path.join(dir,'unused'),
   DOT_SUPER_UPDATES:'off',DOT_TIMEOUT_MS:'30000',CODEX_AUTH_PATH:path.join(dir,'never')
  },stdio:'ignore'})
@@ -157,5 +158,41 @@ test('actual patched local session + bridge routes; mock only the upstream trans
    assert.notEqual(s.routing['2'][0],s.routing['2'][1]);
   });
  }
+
+ if(hasV9)await t.test('V9 actual host: opt-in capture, independent sessions, confirmed reference vs fallback and no extra Dot calls',async()=>{
+  mode='ok';routeMode='spawn';const a=await create(),b=await create();
+  await send(a,[],'v9old0001','OLD_PRE_BINDING_DATA');let as=await result(a);
+  const ws=async(hostId,body,want=200,headers={'Content-Type':'application/json','X-Dot-Studio':'v9'})=>{
+   const r=await fetch(base+'v9/workspace',{method:'POST',headers,body:JSON.stringify({...body,hostId})});const j=await r.json();assert.equal(r.status,want,JSON.stringify(j));return j
+  };
+  assert.equal((await ws(a,{op:'status'})).initialized,false);
+  await ws(a,{op:'bind',project:'alpha'},400);assert.equal((await ws(a,{op:'status'})).initialized,false);
+  await ws(a,{op:'bind',project:'alpha',confirm:true},403,{'Content-Type':'application/json'});
+  let aa=(await ws(a,{op:'bind',project:'alpha',confirm:true},201)).session;
+  const bb=(await ws(b,{op:'bind',project:'beta',confirm:true},201)).session;
+  assert.notEqual(aa.branch,bb.branch);assert.equal((await ws(a,{op:'status'})).session.count,0);
+  routeMode='reuse';let n=calls.length;await send(a,[],'v9now0001','ALPHA_NEW_CONTEXT',202,as.messages.length);as=await result(a);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);assert.equal((await ws(a,{op:'status'})).session.count,2);
+  await send(b,[],'v9now0002','BETA_OTHER_CONTEXT');await result(b);
+  assert.equal((await ws(b,{op:'status'})).session.count,2);
+  aa=(await ws(a,{op:'checkpoint',confirm:true})).session;assert.equal(aa.pending,0);
+  const {Workspace}=require(path.join(dir,'studio-v9/workspace.cjs')),{git}=require(path.join(dir,'studio-v9/git.cjs'));
+  const w=new Workspace(path.join(dir,'data','studio-v9-workspace')),remote=path.join(dir,'fake-private.git');git(['init','--bare','--initial-branch=main',remote]);
+  try{
+   assert.deepEqual(w.messages(aa.id).map(x=>x.body),['ALPHA_NEW_CONTEXT','OK']);
+   assert.deepEqual(w.messages(bb.id).map(x=>x.body),['BETA_OTHER_CONTEXT','OK']);
+   const task=w.db.prepare('SELECT status FROM tasks WHERE session=?').get(aa.id);assert.equal(task.status,'complete');
+   const adapter={verify:name=>({name,visibility:'PRIVATE'}),head:(_name,branch)=>git(['--git-dir='+remote,'rev-parse','refs/heads/'+branch],{allowFailure:true}),push:(_name,branch,rev,bare)=>git(['--git-dir='+bare,'push',remote,rev+':refs/heads/'+branch])};
+   w.sync(aa.id,'Example/Private',{confirm:true,adapter});
+  }finally{w.close()}
+  await ws(a,{op:'pointer',confirm:true,enabled:true},400);
+  await ws(a,{op:'pointer',confirm:true,enabled:true,agentAccessConfirmed:true});
+  n=calls.length;await send(a,[],'v9pointer1','CONTINUE_ALPHA',202,as.messages.length);as=await result(a);
+  const sent=messages.at(-1).text;assert.match(sent,/Git 工作空间引用/);assert.match(sent,new RegExp(aa.branch));assert.match(sent,/CONTINUE_ALPHA/);assert.doesNotMatch(sent,/OLD_PRE_BINDING_DATA|BETA_OTHER_CONTEXT|ALPHA_NEW_CONTEXT/);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);const st=await ws(a,{op:'status'});assert.equal(st.context.source,'workspace-reference');assert.equal(st.context.confirmed_agent_read,false);assert.ok(st.session.pending>0);
+  n=calls.length;await send(a,[],'v9fallback1','LOCAL_FALLBACK',202,as.messages.length);as=await result(a);
+  assert.match(messages.at(-1).text,/ALPHA_NEW_CONTEXT/);assert.doesNotMatch(messages.at(-1).text,/Git 工作空间引用/);assert.deepEqual(calls.slice(n),['prepare','send','read']);
+  assert.equal((await ws(a,{op:'status'})).context.source,'legacy-local-history');
+ });
 
 })
