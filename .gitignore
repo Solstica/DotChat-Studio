@@ -5,3 +5,7 @@
 !studio-repo.cjs
 !sync.cjs
 !test.cjs
+!zip-frontend.cjs
+!zip-backend.cjs
+!zip-test.cjs
+!zip-ui-test.cjs
