@@ -1,19 +1,28 @@
 param([Parameter(Mandatory=$true)][string]$HostRoot, [switch]$Install)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
+$HostRoot = (Resolve-Path $HostRoot).Path
 function RunNode([string[]]$Arguments) {
     & node @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Node validation failed ($LASTEXITCODE)" }
 }
 Push-Location $repo
 try {
+    RunNode @('--version')
+    & git --version
+    if ($LASTEXITCODE -ne 0) { throw 'Git not available' }
+    $env:V10_TEST_HOST = $HostRoot
     & npm.cmd test
     if ($LASTEXITCODE -ne 0) { throw 'Offline regression failed' }
     RunNode @('studio.cjs','doctor',$HostRoot)
-    if ($Install) { RunNode @('studio.cjs','install',$HostRoot) }
+    if ($Install) {
+        Write-Host 'Stop all DotChat Studio host/bridge processes before applying the upgrade.'
+        RunNode @('studio.cjs','install',$HostRoot)
+    }
     RunNode @('studio.cjs','verify',$HostRoot)
+    RunNode @('--test','tests/v10/install.test.cjs')
     if ($Install) {
         RunNode @('tests/workspace/v71-host-test.cjs',$HostRoot)
         RunNode @('tests/workspace/v71-zip-regression.cjs',$HostRoot)
     }
-} finally { Pop-Location }
+} finally { Remove-Item Env:V10_TEST_HOST -ErrorAction SilentlyContinue; Pop-Location }
