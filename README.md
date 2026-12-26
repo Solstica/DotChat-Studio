@@ -1,27 +1,31 @@
-# DotChat Studio
+# DotChat Studio · V7.1.1
+非官方本地工作区扩展。上游 [yunwuee/Dot-super](https://github.com/yunwuee/Dot-super) v1.0.0；不属于 OpenAI、Fork 或上游官方发行。上游没有完整项目许可证；这里仅维护新增的扩展源码、有限的适配锚点和测试，不分发完整上游程序。输入框样式原参考 DeepSeek chat-demo，见上游 DeepSeek-LICENSE；该许可不延伸至全部客户端。
 
-为 [yunwuee/Dot-super](https://github.com/yunwuee/Dot-super) 开发的非官方工作区扩展。用本地 Git 快照管理资料，在聊天旁边查看代码差异、复习笔记和请求耗时。
+## 当前版本
+V7.1.1 将 V7 和 V7.1 统一到唯一维护的扩展资源。原 V6 Git 索引、复习、ZIP 附件、安全代理接续保留；新工作区支持真实本地 Git DAG、提交详细信息、文件树、Diff、浅克隆增量历史、默认关闭的 Windows PowerShell，及实际本地活动。
 
-## 来源与范围
-
-原客户端、会话机制及 Dot 通信由 [yunwuee/Dot-super](https://github.com/yunwuee/Dot-super) 提供。感谢原作者 yunwuee。本项目基于其 v1.0.0 的本地 Studio 改版开发，与 OpenAI 及原项目没有官方关联。
-
-上游 [README](https://github.com/yunwuee/Dot-super#开发与贡献) 标明输入框样式参考并改编自 [DeepSeek chat-demo](https://github.com/deepseek-ai/chat-demo)，相关部分见 [DeepSeek MIT 许可](https://github.com/yunwuee/Dot-super/blob/main/DeepSeek-LICENSE)。此处仅说明来源，不将该许可扩展到整个客户端。本仓库不含原客户端、输入框样式或整合安装器。
-
-## 离线试用
-
-需要 Node.js 24 和 Git。以下测试创建临时 Git 仓库，使用虚构数据，无需 Dot 登录。
-
+### 更新（Windows，Node 24，Git）
+关闭客户端后，在**现有客户端目录**操作，命令中的扩展目录可按实情替换。
 ```powershell
-git clone https://github.com/Solstica/DotChat-Studio.git
-cd DotChat-Studio
-node test.cjs
+node D:\DotChat-Studio\studio.cjs doctor .
+node D:\DotChat-Studio\studio.cjs install .
+node D:\DotChat-Studio\studio.cjs verify .
 ```
+支持已装 PR #2 的 V6、V7；现有 V7.1 会验证并保持原状。若 V6 尚未装 PR #1/#2，两项旧兼容工具仍保留，见 [旧版升级说明](docs/LEGACY-V6.md)。原版及更老 MMP/V5/V6 的安装器未公开复制（许可未确认），先在本地使用你已获授权的旧安装器。不要把开发仓库放进运行目录。确认后重启原服务。
 
-- `studio-repo.cjs` 可独立运行。例如 `node studio-repo.cjs index Course "D:\CourseNotes"` 读取本地 Git 已提交的文本，之后用 `node studio-repo.cjs refresh Course` 更新。索引保存在脚本旁的 data 目录。
-- `workspace.js` 是嵌入客户端工作区的源码片段，依赖宿主提供的界面和本地接口。支持目录筛选、行范围引用、逐行差异和耗时 JSON 导出。
-- `sync.cjs` 只适用于已经安装 Studio V6 的客户端。关闭服务，在客户端根目录执行 `node D:\DotChat-Studio\sync.cjs`，路径按实际克隆位置调整。脚本先测试并核对本地文件，再同步工作区和索引器。原版 Dot-super 不能直接运行此同步脚本。
+当前合并层撤销命令：
+```powershell
+node D:\DotChat-Studio\studio.cjs rollback .
+```
+仅还原合并层；现有旧版 V7.1 须用当初的安装器撤销。源文件有手动修改时拒绝写入，不删除会话、附件、索引或 Git 仓库。
 
-## 公开仓库注意事项
+## 验证
+```powershell
+npm test
+node tests/workspace/v71-host-test.cjs D:\Dot-super
+node tests/workspace/v71-zip-regression.cjs D:\Dot-super
+```
+通过本地临时 Git、真实 HTTP 入口和模拟远端的测试；Windows PowerShell 真机测试待运行。真实 Shell 默认关闭，需要从用户自己的本机 PowerShell 启动设置 DOT_STUDIO_SHELL=1、在 Studio 终端勾选并输入本机显示的随机启用码。不得让代理自动执行，控制台不是 OS 沙箱。
 
-请将扩展仓库与客户端运行目录、课程仓库分开。不要提交账号配置、会话、附件、索引、备份或原始网络日志。索引过滤不能识别所有敏感内容，加入草稿后请核对再发送。报告问题请使用虚构示例。
+## 开发
+先读 PROJECT.md 和 AGENTS.md；查看 DEVELOPMENT.md、ARCHITECTURE.md、KNOWN-ISSUES.md。只提交公开扩展，绝不提交用户数据或凭据。

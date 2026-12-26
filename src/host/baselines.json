@@ -1,0 +1,46 @@
+{
+  "pr2": {
+    "public/app.js": "3dfa67a383ce11eefba9b5b078fb549212623583e5111adef5d6618150a5c8fb",
+    "server.mjs": "48df57d0b89e8e20b34ebf1b487554bec86e3bda6a7b82f6a3d0864e335be360",
+    "public/index.html": "99897e03ca9fdb26f85ed9bf00ec81e5256fc910d9f39b7d8ced1512f1d103fe",
+    "dot_subagent_server.cjs": "31d32a7b61cc6adbdfa877e26c5ceaeaf9a592736b513e39e84205a458ddacbd",
+    "route-state.cjs": "8f18d62f51741d833d844ee3e79f93b06344f0eceab205d1253f9eb9e3f4049d"
+  },
+  "v7": {
+    "server.mjs": "747886a6b39af39da46c3fcc7ddd7aed7e37df288e911f8be8daa88168c3899d",
+    "public/index.html": "fa10d7e420fa1f8988dcb0c1cbcf02ed138bdf2b05a78855b83f09a9739e4b6c",
+    "public/app.js": "0e6dd719e3f80e0db204b99f7086c04279acd702241899c3a7649626da2a767d",
+    "v7-routes.cjs": "5d8f51724960725e67bbe4ad41f043ba7af08cb650703e3ca64be0bea94b2af9",
+    "public/v7-desk.js": "cd936c9f3da0a84a193ba4cec3792f7193246674c3b34fad429e0faabdf660db",
+    "public/v7-desk.css": "ecff2556558868a0dd16bff39f633902769f8bdec839c6f39ee1d2a39a39e0da",
+    "public/v7-git.js": "638dcc6a8b36b1bf6234b885f3596e05decb8af3a8f2839e17f6ee7f6dd2c364",
+    "public/v7-git.css": "afef30da76052f1f9398350ae58ce79c93a7a64ed8d714dfe6a505b47f4de904",
+    "v7-git.cjs": "b7fbaff0a3c09e3329125f9b120626ae8a4964d4e0fd8492db45f69b98eec006",
+    "v7-files.cjs": "6f5cc5d3e814f66a50f5cb5063aad88ac1d1eb29823942eaf6a1d39aac269c6e",
+    "v7-worker.cjs": "f641a0c47be6ec94f67b07c3607a034239cb8d797c9e514c9e023241f9c3af0d",
+    "public/v7-progress.js": "3e110eb1c1c4e9c95e49ef70773a61dff1cbd33aa60db190b28efe55c1343ff1",
+    "public/v7-progress.css": "2d093f44c1d539dbf94f571d3958ec80a2125ff62b6e35c7e92a9ba752c97278",
+    "dot_subagent_server.cjs": "31d32a7b61cc6adbdfa877e26c5ceaeaf9a592736b513e39e84205a458ddacbd",
+    "route-state.cjs": "8f18d62f51741d833d844ee3e79f93b06344f0eceab205d1253f9eb9e3f4049d"
+  },
+  "v71": {
+    "server.mjs": "d0416103fdc36a3882b14b1651beb9f28f583342698b0c9999ef29f388b74b08",
+    "public/index.html": "5a56c50c6260eb2f3cef13b544a37bdd4560931232a8d26480b36f7ab36968dd",
+    "public/app.js": "9fb35972475729d3610c165a8d41e518348ce08f389eda9c6dcad57e5909e97a",
+    "v7-routes.cjs": "958beab893f2bec4d64050023fe31aa9261ba12eaa078997d5e7dc7dbf2bb358",
+    "v7-files.cjs": "6f5cc5d3e814f66a50f5cb5063aad88ac1d1eb29823942eaf6a1d39aac269c6e",
+    "v7-git.cjs": "804aa401b5b5249bba6eded043cec72e5f5eb246832a2464a785f959c146d4cc",
+    "v7-worker.cjs": "f641a0c47be6ec94f67b07c3607a034239cb8d797c9e514c9e023241f9c3af0d",
+    "v71-shell.cjs": "0c66367ef1494fb30846a3e49b888025ef0008f8ad487fc0eecdd4640380aa5d",
+    "public/v7-desk.css": "aaf5f9fa99e47cdbe21e34638a4070d71ce3e8015983af4df9521445e33bc0f5",
+    "public/v7-git.css": "6279cdc780359eb36cd96b737c915558380e92814a485c0d14c1095fb2e116cb",
+    "public/v7-progress.css": "2d093f44c1d539dbf94f571d3958ec80a2125ff62b6e35c7e92a9ba752c97278",
+    "public/v71-shell.css": "2f0d9ecee5744280a26ef92d5d68f531eb4c327aaa3c8818f0460ea2848efa83",
+    "public/v7-git.js": "7ddad8baebb4dd39d8be10d53679ddc05606793919fe1319a9c0ef21bebdfe62",
+    "public/v7-progress.js": "3e110eb1c1c4e9c95e49ef70773a61dff1cbd33aa60db190b28efe55c1343ff1",
+    "public/v71-shell.js": "83df62a71e000d5c7360d6680aed9ef47fc26f9ac38742c3d0d9d4373a106659",
+    "public/v7-desk.js": "3192f3c76f31a0800cb2f04989e308a52b55e195dd615c8c0566273992c7a724",
+    "dot_subagent_server.cjs": "31d32a7b61cc6adbdfa877e26c5ceaeaf9a592736b513e39e84205a458ddacbd",
+    "route-state.cjs": "8f18d62f51741d833d844ee3e79f93b06344f0eceab205d1253f9eb9e3f4049d"
+  }
+}
