@@ -45,10 +45,14 @@ test('upgrade/rollback real V9 host source, preserve original SQLite messages, m
  snapshot.close();
  assert.equal(cmd('verify').state,'v10-installed');
  assert.deepEqual(cmd('update'),cmd('verify'));
- const reopened=new Workspace(wr);assert.equal(reopened.messages(sid)[0].body,'Thickness 47 um');assert.equal(reopened.messages(sid)[0].attachments,1);
+ const {openWorkspace}=require(at('studio-v10/runtime.cjs'));
+ const reopened=openWorkspace(wr);assert.equal(reopened.messages(sid)[0].body,'Thickness 47 um');assert.equal(reopened.messages(sid)[0].attachments,1);
  assert.equal(reopened.memories(sid)[0].mid,mem);assert.equal(reopened.status(sid).revision,rev);
  // Add data after the upgrade; rollback must not restore the pre-upgrade snapshot over current user data.
- reopened.append(sid,{id:'m3',role:'user',content:'A post-upgrade note'});reopened.close();
+ reopened.append(sid,{id:'m3',role:'user',content:'A post-upgrade note'});
+ const newRev=reopened.checkpoint(sid);assert.notEqual(newRev,rev);
+ assert.ok(reopened.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='v10_outbox'").get());
+ reopened.close();
  const current=fs.readFileSync(at('server.mjs'));
  fs.writeFileSync(at('server.mjs'),Buffer.concat([current,Buffer.from('\n// modified outside installer\n')]));
  assert.throws(()=>install(root,'undo'),/source drift/i);
@@ -62,6 +66,7 @@ test('upgrade/rollback real V9 host source, preserve original SQLite messages, m
  assert.deepEqual(fs.readFileSync(at('dot_subagent_server.cjs')),oldBridge);
  assert.deepEqual(fs.readFileSync(at('public/studio-v9.js')),oldUI);
  assert.equal(v9.install(root,'check').state,'v9-installed');
- const again=new Workspace(wr);assert.equal(again.messages(sid).length,3);assert.equal(again.status(sid).revision,rev);again.close();
+ const again=new Workspace(wr);assert.equal(again.messages(sid).length,3);assert.equal(again.status(sid).revision,newRev);assert.equal(again.memories(sid)[0].mid,mem);again.close();
+ assert.equal(cp.execFileSync('git',['--git-dir='+path.join(wr,'repo.git'),'merge-base','--is-ancestor',rev,newRev],{encoding:'utf8'}),'');
  for(const [f,s] of Object.entries(sentinels))assert.equal(fs.readFileSync(at(f),'utf8'),s);
 });
