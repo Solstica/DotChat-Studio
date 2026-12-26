@@ -9,3 +9,7 @@
 !zip-backend.cjs
 !zip-test.cjs
 !zip-ui-test.cjs
+!route-state.cjs
+!route-patch.cjs
+!route-sync.cjs
+!route-test.cjs

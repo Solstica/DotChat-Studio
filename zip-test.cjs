@@ -21,8 +21,10 @@ test('actual patched local session + bridge routes; mock only the upstream trans
   }
  })
  const files=['server.mjs','memory.mjs','catalog.mjs','updates.mjs','studio-repo.cjs','package.json','public/context.js']
+ if(fs.existsSync(path.join(host,'route-state.cjs')))files.push('route-state.cjs')
  for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.copyFileSync(path.join(host,f),path.join(dir,f))}
- let mode='ok',clock=0,last=null
+ let mode='ok',routeMode='spawn',clock=0,last=null
+ const routingActive=fs.existsSync(path.join(host,'route-state.cjs'))
  const calls=[],uploads=[],messages=[]
  const fake=async(input,init)=>{
   const pathname=new URL(input).pathname
@@ -41,7 +43,16 @@ test('actual patched local session + bridge routes; mock only the upstream trans
   if(pathname.endsWith('/messages')&&init.method==='GET'){
    calls.push('read')
    const seed=/SUBAGENT_START_([a-f0-9]+)/.exec(last.content.text)[1],key=/ROUTE_([a-f0-9]{16})/.exec(last.content.text)[1]
-   return json({items:[{id:'sent'},{account_user_id:'calpico-member-test',content:{text:['SUBAGENT_START_'+seed,'ROUTE_'+key+' 1 spawn','OK','MEM_'+key,'ok','DONE_'+key,'SUBAGENT_END_'+seed].join('\n')}}]})
+   const names=[...last.content.text.matchAll(/代理 ([1-4])：首选 (s_[a-z0-9_]+)；备用 (s_[a-z0-9_]+)/g)];
+   let lines;
+   if(names.length){
+    lines=names.flatMap((m,n)=>{
+     const action=routeMode==='partial'?(n===0?'recovered':'blocked'):routeMode;
+     const name=action==='recovered'?m[3]:action==='spawn'||action==='reuse'?m[2]:'-';
+     return ['ROUTE_'+key+' '+m[1]+' '+action+' '+name,...(['recovered','spawn','reuse'].includes(action)?['OK','MEM_'+key,'ok','DONE_'+key]:['routing failed'])];
+    });
+   }else lines=['ROUTE_'+key+' 1 spawn','OK','MEM_'+key,'ok','DONE_'+key];
+   return json({items:[{id:'sent'},{account_user_id:'calpico-member-test',content:{text:['SUBAGENT_START_'+seed,...lines,'SUBAGENT_END_'+seed].join('\n')}}]})
   }
   throw Error('unplanned mock request')
  }
@@ -53,6 +64,7 @@ test('actual patched local session + bridge routes; mock only the upstream trans
    case 'crypto':return crypto
    case './package.json':return {version:'test'}
    case './poll-policy.cjs':return policyContext.module.exports
+   case './route-state.cjs':return require(path.join(host,'route-state.cjs'))
    default:throw Error('unexpected bridge dependency: '+k)
   }
  }
@@ -78,8 +90,8 @@ test('actual patched local session + bridge routes; mock only the upstream trans
  let started=false
  for(let i=0;i<200&&!started;i++){try{started=(await api('health')).ready}catch{}if(!started)await delay(40)}
  assert.equal(started,true,'isolated local host failed to start')
- const create=async()=>(await api('sessions',{agentName:'ZIP regression'},201)).session.id
- const send=(id,images,clientId='fixture0001',text='',status=202)=>api('sessions/'+id+'/messages',{text,background:true,baseCount:0,clientId,images},status)
+ const create=async(count=1)=>(await api('sessions',{agentName:'ZIP regression',count},201)).session.id
+ const send=(id,images,clientId='fixture0001',text='',status=202,baseCount=0)=>api('sessions/'+id+'/messages',{text,background:true,baseCount,clientId,images},status)
  const result=async id=>{for(let i=0;i<160;i++){const s=(await api('sessions/'+id)).session;if(!s.pendingId)return s;await delay(20)}throw Error('local job did not finish')}
  await t.test('ZIP-only: original filename, bytes, MIME, file ID, persisted file and non-image Markdown',async()=>{
   const id=await create();const start=calls.length
@@ -111,4 +123,37 @@ test('actual patched local session + bridge routes; mock only the upstream trans
    const s=await result(id);assert.equal(s.failure,'zip_upload');assert.equal(s.messages.length,1);assert.deepEqual(calls.slice(n),['upload'])
   }
  })
+ if(routingActive){
+  mode='ok';
+  await t.test('collision recovery and persistent reuse: original session, one POST, ZIP uploaded once',async()=>{
+   const id=await create(),start=calls.length;routeMode='recovered';
+   await send(id,[zip],'route0001','recover');let s=await result(id);
+   assert.deepEqual(s.messages.at(-1).meta.routes,['recovered']);assert.equal(s.messages.at(-1).content,'OK');
+   const saved=s.routing['1'][0];assert.match(saved,/_g[a-f0-9]{16}_1_1$/);
+   assert.deepEqual(calls.slice(start),['upload','prepare','send','read']);assert.match(messages.at(-1).text,/already exists/);
+   routeMode='reuse';const mark=calls.length;
+   await send(id,[],'route0002','continue',202,s.messages.length);s=await result(id);
+   assert.equal(s.routing['1'][0],saved);assert.match(messages.at(-1).text,new RegExp('首选 '+saved+'；'));
+   assert.deepEqual(s.messages.at(-1).meta.routes,['continued']);assert.deepEqual(calls.slice(mark),['prepare','send','read']);
+   const before=s.memory;
+   routeMode='blocked';const n=calls.length;
+   await send(id,[],'route0003','blocked',202,s.messages.length);s=await result(id);
+   assert.equal(s.failure,'route_blocked');assert.equal(s.messages.at(-1).role,'user');assert.deepEqual(s.memory,before);
+   assert.equal(s.routing['1'][0],saved);assert.deepEqual(calls.slice(n),['prepare','send','read']);
+   routeMode='unknown';const u=calls.length;
+   await send(id,[],'route0004','unknown',202,s.messages.length);s=await result(id);
+   assert.equal(s.failure,'route_unknown');assert.equal(s.messages.at(-1).role,'user');assert.deepEqual(s.memory,before);assert.deepEqual(calls.slice(u),['prepare','send','read']);
+  });
+  await t.test('two slots: partial recovery retains only successful agent answer, reports missing slot',async()=>{
+   const id=await create(2),n=calls.length;routeMode='partial';
+   await send(id,[],'route0005','parallel');const s=await result(id);
+   assert.equal(s.messages.at(-1).meta.routePartial,true);
+   assert.deepEqual(s.messages.at(-1).meta.routes,['recovered','blocked']);
+   assert.match(s.messages.at(-1).content,/代理 2：本轮明确未派发/);
+   assert.doesNotMatch(s.messages.at(-1).content,/routing failed/);
+   assert.deepEqual(calls.slice(n),['prepare','send','read']);
+   assert.notEqual(s.routing['2'][0],s.routing['2'][1]);
+  });
+ }
+
 })
