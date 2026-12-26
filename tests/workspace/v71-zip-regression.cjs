@@ -25,6 +25,7 @@ test('actual patched local session + bridge routes; mock only the upstream trans
  if(fs.existsSync(path.join(host,'v7-routes.cjs')))files.push('v7-routes.cjs','v7-git.cjs','v7-files.cjs','v7-worker.cjs')
  if(fs.existsSync(path.join(host,'v71-shell.cjs')))files.push('v71-shell.cjs')
  const hasV9=fs.existsSync(path.join(host,'studio-v9/host.cjs'));if(hasV9)files.push('studio-v9/git.cjs','studio-v9/workspace.cjs','studio-v9/host.cjs')
+ const hasV10=fs.existsSync(path.join(host,'studio-v10/host.cjs'));if(hasV10)files.push(...['host','runtime','resolver','queue','worker','memory'].map(n=>'studio-v10/'+n+'.cjs'));
  for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.copyFileSync(path.join(host,f),path.join(dir,f))}
  let mode='ok',routeMode='spawn',clock=0,last=null
  const routingActive=fs.existsSync(path.join(host,'route-state.cjs'))
