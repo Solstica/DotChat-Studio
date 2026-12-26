@@ -29,6 +29,25 @@ with sync_playwright() as pw:
     page.locator('#v7-tab-5').click()
     expect(page.locator('#v7-pane-5 [data-k=edit]')).to_be_visible()
     expect(page.locator('#v7-pane-5 [data-k=save]')).to_be_visible()
+    if page.locator('[data-v9-status]').count():
+        expect(page.get_by_text('V9 Git 工作空间（本地优先）')).to_be_visible()
+        # Browser fixture only: no authenticated account, one synthetic local session.
+        if not page.locator('[data-v9-actions]').is_visible():
+            created=page.request.post(url+'/api/sessions',data={'agentName':'Offline V9 fixture','count':1})
+            assert created.ok
+            page.reload(wait_until='domcontentloaded')
+            page.locator('#v7-launcher').click()
+            page.locator('#v7-tab-5').click()
+        expect(page.locator('[data-v9-actions]')).to_be_visible(timeout=10000)
+        block=page.locator('[data-v9-status]').locator('..')
+        block.get_by_role('button',name='刷新',exact=True).click()
+        expect(page.locator('[data-v9-status]')).to_contain_text('未绑定')
+        page.on('dialog',lambda d:d.accept('fixture' if d.type=='prompt' else None))
+        block.get_by_role('button',name='绑定此对话').click()
+        expect(page.locator('[data-v9-status]')).to_contain_text('chat/')
+        block.get_by_role('button',name='本地检查点').click()
+        expect(page.locator('[data-v9-status]')).to_contain_text('待快照 0')
+        if out: page.screenshot(path=str(out/'DotChat-V9-Workspace.png'),animations='disabled')
     page.locator('#v7-tab-6').click()
     expect(page.locator('#v7-pane-6 textarea').first).to_be_visible()
     page.locator('#v7-tab-1').click()

@@ -9,7 +9,8 @@ test('installed client: browser routes + actual Git worker + files/console', {ti
  fs.mkdirSync(path.join(root,'public'),{recursive:true});fs.mkdirSync(repo);
  const src=['server.mjs','memory.mjs','catalog.mjs','updates.mjs','studio-repo.cjs','route-state.cjs','v7-routes.cjs','v7-files.cjs','v7-git.cjs','v7-worker.cjs','v71-shell.cjs','package.json',
  ...['index.html','context.js','app.js','styles.css','updates.js','favicon.svg','v7-desk.js','v7-desk.css','v7-git.js','v7-git.css','v7-progress.js','v7-progress.css','v71-shell.js','v71-shell.css'].map(x=>'public/'+x)];
- for(const f of src)fs.copyFileSync(path.join(host,f),path.join(root,f));
+ if(fs.existsSync(path.join(host,'studio-v9/host.cjs')))src.push('studio-v9/git.cjs','studio-v9/workspace.cjs','studio-v9/host.cjs','public/studio-v9.js');
+ for(const f of src){fs.mkdirSync(path.dirname(path.join(root,f)),{recursive:true});fs.copyFileSync(path.join(host,f),path.join(root,f));}
  const env={PATH:process.env.PATH,HOME:base,USERPROFILE:base,TMPDIR:os.tmpdir(),TMP:os.tmpdir(),TEMP:os.tmpdir(),...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',LC_ALL:'C'};
  const run=(a)=>execFileSync('git',['-C',repo,...a],{env,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
  run(['init','-b','main']);run(['config','user.name','Fixture']);run(['config','user.email','fixture@invalid.test']);
