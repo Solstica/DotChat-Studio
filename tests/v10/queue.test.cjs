@@ -81,3 +81,9 @@ test('bounded retry budget and bound repository cannot change',t=>{
  a.setFailure(Object.assign(Error('offline'),{retryable:true}));let now=future();for(let i=0;i<5;i++){const r=q.drain(w,{adapter:a,now});assert(r);now=(r.due_ms??now)+1}
  assert.equal(q.queueStatus(w,s.id).state,'FAILED');assert.equal(q.queueStatus(w,s.id).error,'retry_limit');assert(!q.ready(w,now))
 });
+test('changed remote or local Git URL rewrite stops sync before network adapter',t=>{
+ const {w}=fixture(t),s=w.create(),a=mock();configure(w);q.enroll(w,s.id,{confirm:true});
+ git(['--git-dir='+w.bare,'config','url.https://example.invalid/.insteadOf','https://github.com/']);
+ assert.equal(q.drain(w,{adapter:a,now:future()}).state,'FAILED');
+ assert.equal(a.verifyCalls,0);assert.equal(a.pushes,0)
+});

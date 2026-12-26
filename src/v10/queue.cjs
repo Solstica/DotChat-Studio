@@ -1,7 +1,8 @@
 'use strict';
 // Durable SQLite checkpoint/sync outbox. Never persists credentials or arbitrary network errors.
 const v9= require('node:fs').existsSync(require('node:path').join(__dirname,'../studio-v9/git.cjs'))?'../studio-v9/git.cjs':'../v9/git.cjs';
-const {repoName,githubRemote}=require(v9);
+const {repoName,githubRemote,git}=require(v9);
+const fs=require('node:fs'),path=require('node:path');
 const BATCH_MS=3000, MAX_BATCH_MS=15000, MAX_ATTEMPTS=5;
 function ensureQueue(w){
  w.db.exec(`CREATE TABLE IF NOT EXISTS v10_sync_config(id INTEGER PRIMARY KEY CHECK(id=1),mode TEXT NOT NULL,repo TEXT, cooldown_until INTEGER NOT NULL DEFAULT 0);
@@ -117,12 +118,21 @@ function failure(err){
  if([408,429,503].includes(err?.status)||err?.retryable===true||/Git operation failed|Remote revision unconfirmed|network|offline/i.test(msg))return ['OFFLINE','remote_unavailable',true];
  return ['FAILED','checkpoint_or_sync_failed',false]
 }
+function auditTransport(w){
+ // V9 deliberately uses explicit HTTPS URLs and sterile Git env. Reject local rewrites,
+ // tag/mirror pushes, includes, alternate object sources and replacement ancestry.
+ const allowed=new Set(['core.repositoryformatversion','core.filemode','core.bare','core.logallrefupdates','core.ignorecase','core.precomposeunicode','core.symlinks']);
+ const keys=git(['--git-dir='+w.bare,'config','--local','--name-only','--list']).split('\n').filter(Boolean);
+ if(keys.some(k=>!allowed.has(k.toLowerCase()))||['objects/info/alternates','info/grafts','shallow'].some(f=>fs.existsSync(path.join(w.bare,f)))||
+  git(['--git-dir='+w.bare,'for-each-ref','--format=%(refname)','refs/replace']).length)
+  throw Error('Unsafe transport configuration or ancestry; remote binding not authorized');
+}
 function guardedAdapter(w,sid,repo,adapter){
  function valid(){
   const c=settings(w),q=w.db.prepare('SELECT * FROM v10_outbox WHERE session=?').get(sid);
   if(c.mode==='local'||c.repo?.toLowerCase()!==repo.toLowerCase()||!q.enrolled||q.paused||(c.mode!=='auto'&&!q.requested)){const e=Error('Private sync not authorized');e.queuePaused=true;throw e}
  }
- return {verify(...a){valid();return adapter.verify(...a)},head(...a){valid();return adapter.head(...a)},push(...a){valid();return adapter.push(...a)}}
+ return {verify(...a){valid();auditTransport(w);return adapter.verify(...a)},head(...a){valid();return adapter.head(...a)},push(...a){valid();auditTransport(w);return adapter.push(...a)}}
 }
 function drain(w,{adapter=githubRemote(),now=Date.now()}={}){
  ensureQueue(w);const job=claim(w,now);if(!job)return null;const sid=job.session;
