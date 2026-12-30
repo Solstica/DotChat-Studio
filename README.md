@@ -50,3 +50,6 @@ node studio.cjs verify /c/Users/admin/Dot-super
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-windows.ps1 -HostRoot 'C:\Users\admin\Dot-super'
 ```
 脚本默认不安装，-Install 必须先关闭宿主；真实账号验收见 [CURRENT](CURRENT.md)，只使用虚构数据。详见 [TEST-REPORT](TEST-REPORT.md)、[PERFORMANCE-REPORT](PERFORMANCE-REPORT.md)、[KNOWN-ISSUES](KNOWN-ISSUES.md)、[HANDOFF](HANDOFF.md)。
+
+### 当前聊天 Git 视图与短引用补丁
+Git 面板默认打开当前会话实际分支（当前会话未绑定/临时则明确显示不可用），仍可显式选择原登记工程仓库。工作区 Git 视图只读，由后台队列自动提交与同步。经核验的 Git 固定提交可用短引用交接；只有该提交中的生成版 AGENTS.md 精确包含稳定协议时才省略行内长协议。旧指导文件、未授权、同步异常等安全保留原有必要上下文。同一远端引用不等于代理实际已读。

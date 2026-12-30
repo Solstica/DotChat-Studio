@@ -20,3 +20,8 @@
 ### Alpha.2 安装兼容补丁
 - 精确识别已知 trace-v2 插桩及其原始备份；先完整原基线预检，再解除诊断并保留备份与日志，未知修改或伪造哈希拒绝。
 - 新增 trace-status 脱敏定位命令和五项离线回归。
+
+### Alpha.2 Git binding + short reference patch
+- Existing Fork-style Git view defaults to the selected ordinary chat's actual V10 worktree/branch. Changing chat resets to that branch; explicit ordinary repository selection remains available. Workspace is read-only in the viewer; background worker owns checkout/commit/sync. No fallback to main or unrelated project on missing/temporary binding.
+- On verified Git pointer turns only, task includes the fixed repo/branch/SHA/session and current request + bounded complete raw delta. No mandatory cumulative legacy summary. Legacy MEM/DONE remains parse-compatible; routing, user settings, queue, and UI layout unchanged.
+- Write the stable memory exchange schema to the known generated branch AGENTS template. Only its exact fixed-SHA contents permit short dynamic memory instructions; old/custom guides keep inline schema. No private workspace main change or historical rewrite.

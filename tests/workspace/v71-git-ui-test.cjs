@@ -2,7 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../../src/workspace/v7-git.js'),'utf8');
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40);
-function harness(){
+function harness(workspace=false){
  const calls=[],confirmations=[];
  class E{
   constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.listeners={};this.style={setProperty(){}};this.hidden=false;this.disabled=false;this.className='';this._value='';this._text='';this.namespaceURI='http://www.w3.org/2000/svg';this.classList={add:x=>{if(!this.className.split(' ').includes(x))this.className+=' '+x},remove:x=>{this.className=this.className.split(' ').filter(y=>y!==x).join(' ')},toggle:(x,b)=>b?this.classList.add(x):this.classList.remove(x)}}
@@ -28,9 +28,12 @@ function harness(){
  const all=n=>[n,...n.children.flatMap(all)],host=new E('section');
  const rows=[{id:A,subject:'Merge stable feature',refs:'HEAD -> main, tag: v1.2',author:'Lin',date:'2026-01-01T10:00:00Z',width:2,lane:0,active:[0],incoming:1,color:0,edges:[{from:0,to:0,color:0},{from:0,to:1,color:1}]},{id:B,subject:'Fix parser',refs:'topic',author:'Xu',date:'2025-12-31T12:00:00Z',width:2,lane:1,active:[0,1],incoming:2,color:1,edges:[{from:1,to:0,color:1}]}];
  const doc={createElement:t=>new E(t),createElementNS:(_,t)=>new E(t),createDocumentFragment:()=>new E('#fragment')};
- const w={};
+ const w=workspace?{DotV10CurrentSession:'aaaaaaaa'}:{};
  const fake=async(url,opt)=>{
-  const b=JSON.parse(opt.body);calls.push(b);assert.equal(url,'/api/v7/git');assert.equal(opt.headers['X-Dot-Studio'],'v7');
+  const outer=JSON.parse(opt.body),b=outer.op==='git-view'?{...outer.gitOp,hostId:outer.hostId}:outer;calls.push(b);
+  assert.equal(url,outer.op==='git-view'?'/api/v9/workspace':'/api/v7/git');assert.equal(opt.headers['X-Dot-Studio'],outer.op==='git-view'?'v9':'v7');
+  if(outer.op==='git-view'&&b.op==='history'){const id=b.hostId==='aaaaaaaa'?A:B;return {ok:true,json:async()=>({branch:'chat/'+b.hostId,head:id,rev:id,shallow:false,limited:false,changes:[],rows:[{...rows[0],id,refs:'HEAD -> chat/'+b.hostId}]})}}
+  if(outer.op==='git-view'&&b.op==='metadata')return {ok:true,json:async()=>({branches:[{name:'chat/'+b.hostId,kind:'local',sha:b.hostId==='aaaaaaaa'?A:B,current:true}],remotes:[],tags:[],stashes:[],submodules:[]})};
   let j;switch(b.op){
    case'repos':j={repos:[{name:'demo'}]};break;
    case'history':j={branch:'main',head:A,rev:A,shallow:true,limited:b.limit<500,changes:[{file:'demo.js'}],rows:b.ref===B?[rows[1]]:rows};break;
@@ -44,9 +47,9 @@ function harness(){
    default:throw Error('unexpected '+b.op);
   }return {ok:true,json:async()=>j};
  };
- vm.runInNewContext(source,{document:doc,window:w,fetch:fake,confirm:x=>{confirmations.push(x);return true}});
+ vm.runInNewContext(workspace?require('../../src/v10/git-patch.cjs').frontend(source):source,{document:doc,window:w,fetch:fake,confirm:x=>{confirmations.push(x);return true}});
  w.DotV7Git.mount(host);
- const find=f=>all(host).find(f),button=t=>find(x=>x.tagName==='button'&&x.textContent===t),cls=c=>find(x=>x.className.split(' ').includes(c));return {host,calls,confirmations,find,button,cls};
+ const find=f=>all(host).find(f),button=t=>find(x=>x.tagName==='button'&&x.textContent===t),cls=c=>find(x=>x.className.split(' ').includes(c));return {host,calls,confirmations,find,button,cls,w};
 }
 async function settle(){for(let i=0;i<40;i++)await Promise.resolve()}
 test('real Git frontend loads refs/history, searches without dropping rows, switches details and snapshot tree, explicitly deepens',async()=>{
@@ -60,4 +63,12 @@ test('real Git frontend loads refs/history, searches without dropping rows, swit
  await h.button('File Tree').click();await h.button('▸  docs').click();await h.button('·  README.md').click();assert.ok(h.cls('vg-tree-preview').textContent.includes('<script>literal</script>'));assert.ok(h.calls.some(x=>x.op==='preview'&&x.commit===B&&x.file==='docs/README.md'));
  await h.button('显示更多').click();assert.ok(h.calls.some(x=>x.op==='history'&&x.limit===500));
  await h.button('历史加深').click();assert.equal(h.confirmations.length,1);assert.ok(h.calls.some(x=>x.op==='deepen'&&x.expected===A&&x.depth===500&&x.confirm===true))
+});
+
+test('V10 Git view defaults to current chat, changes binding when switching chats, and explicit ordinary repo is retained',async()=>{
+ const h=harness(true);await settle();const select=h.find(x=>x.tagName==='select');assert.equal(select.value,'@workspace');assert.match(h.cls('vg-banner').textContent,/chat\/aaaaaaaa/);
+ h.w.DotV7Git.setSession('bbbbbbbb');await settle();assert.equal(select.value,'@workspace');assert.match(h.cls('vg-banner').textContent,/chat\/bbbbbbbb/);assert.doesNotMatch(h.cls('vg-banner').textContent,/aaaaaaaa/);
+ assert.ok(h.calls.some(x=>x.op==='history'&&x.hostId==='bbbbbbbb'));
+ select.value='demo';await select.onchange();await settle();assert.equal(select.value,'demo');assert.match(h.cls('vg-banner').textContent,/main/);assert.ok(h.calls.some(x=>x.op==='history'&&x.repo==='demo'));
+ h.w.DotV7Git.setSession('aaaaaaaa');await settle();assert.equal(select.value,'@workspace');assert.match(h.cls('vg-banner').textContent,/chat\/aaaaaaaa/);
 });

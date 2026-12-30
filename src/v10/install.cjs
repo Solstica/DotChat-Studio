@@ -5,7 +5,7 @@ const base=require('../host/baselines.json');
 const journal='data/studio-v6-backup/v10-memory-layer.json';
 const v9Journal='data/studio-v6-backup/v9-workspace-layer.json';
 const migrationDb='data/studio-v9-workspace/workspace.sqlite';
-const core=['server.mjs','public/studio-v9.js','dot_subagent_server.cjs','public/app.js'];
+const core=['server.mjs','public/studio-v9.js','dot_subagent_server.cjs','public/app.js','v7-git.cjs','public/v7-git.js'];
 const runtime=['runtime','host','queue','worker','resolver','memory','projects'].map(f=>'studio-v10/'+f+'.cjs');
 const fullNames=[...core,...runtime];
 const hash=s=>s===null?null:crypto.createHash('sha256').update(s).digest('hex');
@@ -27,10 +27,10 @@ function install(root,mode){
   for(const [f,h] of Object.entries(base.v71)){
    if(Object.hasOwn(j.before,f)){
     guard(normal(j.before[f])===h,'V9 original source drift: '+f);
-   }else guard(normal(overrides.has(f)?before[f]:read(f))===h,'Stable source drift: '+f)
+   }else guard(normal(overrides.has(f)&&Object.hasOwn(before,f)?before[f]:read(f))===h,'Stable source drift: '+f)
   }
   const v9Files=['server.mjs','public/index.html','public/app.js','public/v7-desk.js','studio-v9/git.cjs','studio-v9/workspace.cjs','studio-v9/host.cjs','public/studio-v9.js'];
-  for(const f of v9Files)guard(Object.hasOwn(j.after,f)&&hash(overrides.has(f)?before[f]:read(f))===j.after[f],'V9 source drift: '+f);
+  for(const f of v9Files)guard(Object.hasOwn(j.after,f)&&hash(overrides.has(f)&&Object.hasOwn(before,f)?before[f]:read(f))===j.after[f],'V9 source drift: '+f);
  }
  function payload(before){
   const patch=require('./patch.cjs');
@@ -42,9 +42,11 @@ function install(root,mode){
   if(before['dot_subagent_server.cjs'].includes('\r\n'))bridge=bridge.replace(/\n/g,'\r\n');
   let app=patch.app(before['public/app.js'].replace(/\r\n/g,'\n'));
   if(before['public/app.js'].includes('\r\n'))app=app.replace(/\n/g,'\r\n');
-  const out={'server.mjs':server,'dot_subagent_server.cjs':bridge,'public/app.js':app,'public/studio-v9.js':fs.readFileSync(path.join(__dirname,'ui.js'),'utf8')};
+  const gp=require('./git-patch.cjs');
+  const adapt=(f,fn)=>{const raw=before[f],out=fn(raw.replace(/\r\n/g,'\n'));return raw.includes('\r\n')?out.replace(/\n/g,'\r\n'):out};
+  const out={'v7-git.cjs':adapt('v7-git.cjs',gp.backend),'public/v7-git.js':adapt('public/v7-git.js',gp.frontend),'server.mjs':server,'dot_subagent_server.cjs':bridge,'public/app.js':app,'public/studio-v9.js':fs.readFileSync(path.join(__dirname,'ui.js'),'utf8')};
   for(const f of runtime)out[f]=fs.readFileSync(path.join(__dirname,path.basename(f)),'utf8');
-  for(const f of names)cp.execFileSync(process.execPath,['--check','--input-type='+(f.endsWith('.mjs')?'module':'commonjs')],{input:out[f],stdio:['pipe','ignore','pipe']});
+  for(const f of fullNames)cp.execFileSync(process.execPath,['--check','--input-type='+(f.endsWith('.mjs')?'module':'commonjs')],{input:out[f],stdio:['pipe','ignore','pipe']});
   return out;
  }
  function backupDatabase(){
@@ -68,9 +70,9 @@ function install(root,mode){
  let before,after,backup=null,createdV9=false;
  if(old!==null){
   const j=JSON.parse(old);
-  const previous=fullNames.filter(f=>f!=='studio-v10/projects.cjs');
-  const legacy=j?.format===1&&Object.keys(j.before||{}).length===previous.length&&Object.keys(j.after||{}).length===previous.length&&previous.every(f=>Object.hasOwn(j.before,f)&&Object.hasOwn(j.after,f));
-  if(legacy){guard(read('studio-v10/projects.cjs')===null,'Unexpected new runtime in previous package');names=previous}
+  const previous=fullNames.filter(f=>!['v7-git.cjs','public/v7-git.js'].includes(f));
+  const legacyNames=[previous,previous.filter(f=>f!=='studio-v10/projects.cjs')].find(list=>j?.format===1&&Object.keys(j.before||{}).length===list.length&&Object.keys(j.after||{}).length===list.length&&list.every(f=>Object.hasOwn(j.before,f)&&Object.hasOwn(j.after,f)));
+  const legacy=!!legacyNames;if(legacy){if(!legacyNames.includes('studio-v10/projects.cjs'))guard(read('studio-v10/projects.cjs')===null,'Unexpected new runtime in previous package');names=legacyNames}
   guard(j?.format===1&&Object.keys(j.before||{}).length===names.length&&Object.keys(j.after||{}).length===names.length,'Unknown V10 manifest');
   for(const f of names){
    guard(Object.hasOwn(j.before,f)&&/^[a-f0-9]{64}$/.test(j.after[f]),'Incomplete V10 manifest: '+f);
@@ -82,7 +84,8 @@ function install(root,mode){
   const complete=names.every(f=>hash(current[f])===j.after[f]);
   if(mode!=='undo'){
    guard(complete,'Interrupted upgrade/rollback; run rollback before retrying');
-   const expected=payload(j.before);
+   const preflight=legacy?Object.fromEntries(fullNames.map(f=>[f,Object.hasOwn(j.before,f)?j.before[f]:read(f)])):j.before;
+   const expected=payload(preflight);
    const same=!legacy&&names.every(f=>hash(expected[f])===j.after[f]);
    if(!same){
     if(mode==='check')return {state:'v10-upgrade-required',backup:j.databaseBackup||null,data_preserved:true};

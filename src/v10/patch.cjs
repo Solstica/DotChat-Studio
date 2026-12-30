@@ -11,6 +11,12 @@ function server(s){
  s=once(s,`workspaceRef?{history:''}:packet`,`workspacePlan?{history:workspacePlan.body}:workspaceRef?{history:''}:packet`);
  s=once(s,'  const {prompt:basePrompt,key} = plan(workspaceRef||', '  const {prompt:basePrompt,key} = plan(workspacePlan||workspaceRef||');
  s=once(s,':session,taskPrompt);',":session,workspacePlan?taskPrompt+'\\n\\n'+workspacePlan.protocol:taskPrompt);");
+ // On a verified Git-reference turn, do not ask for the old cumulative
+ // summary again. MEM/DONE parsing remains backward compatible with a
+ // returned note and the unchanged route nonce/probe logic.
+ s=once(s,"const {prompt:basePrompt,key} = plan(workspacePlan||workspaceRef||packet?.handoff===false?{...session,memory:null}:session,workspacePlan?taskPrompt+'\\n\\n'+workspacePlan.protocol:taskPrompt);",`const {prompt:basePrompt,key} = workspacePlan?.provided_reference&&!packet?.probe&&!packet?.delta
+  ? (()=>{const key=crypto.randomBytes(8).toString('hex');return {key,prompt:taskPrompt+'\\n\\n'+workspacePlan.protocol+'\\n正常回答；旧版 MEM_'+key+' / DONE_'+key+' 交接段可选（如有仅写本轮变化，标记独立行），不要累计重述旧记忆。'}})()
+  : plan(workspacePlan||workspaceRef||packet?.handoff===false?{...session,memory:null}:session,workspacePlan?taskPrompt+'\\n\\n'+workspacePlan.protocol:taskPrompt);`);
  s=once(s,'  studioV9.notePrompt(session.id,prompt.length,workspaceRef);\n  const userMessageId = crypto.randomUUID();',`  studioV9.notePrompt(session.id,prompt.length,workspaceRef,workspacePlan?{v10:true,user_chars:text.length,task_body_chars:taskBody.length,context_chars:workspacePlan.body.length,return_protocol_chars:workspacePlan.protocol.length,base_prompt_chars:prompt.length,local_wrapper_chars:prompt.length-taskBody.length-workspacePlan.protocol.length}:null);`);
  s=once(s,'    saveSession(session);\n    writeRecord(session);\n    studioV9.task','    saveSession(session);\n    writeRecord(session);\n    studioV9.task');
  s=once(s,'const fallback = contextTools.extractNotes(contextTools.historyEntries(latest.messages.slice(0,-1)));','const fallback = workspacePlan ? \'\' : contextTools.extractNotes(contextTools.historyEntries(latest.messages.slice(0,-1)));');
@@ -22,7 +28,7 @@ function server(s){
   return {answer,meta:{model,effort,count,timing,measurement}};`);
  return s;
 }
-function app(s){return once(s,'return {history:r.output,handoff:o.handoff,limit:o.limit,probe:!!o.probe,delta:r.delta}',"return {history:r.output,handoff:o.handoff,limit:o.limit,probe:!!o.probe,delta:r.delta,v10Auto:!(o.pins?.length||o.skip?.length||o.project||o.note||o.handoff===false||o.limit!==18000||o.recent!==24||o.search===false)}")}
+function app(s){s=once(s,'  window.DotV9Workspace?.setSession(state.current?.id||null);','  window.DotV9Workspace?.setSession(state.current?.id||null);\n  window.DotV10CurrentSession=state.current?.id||null;window.DotV7Git?.setSession(window.DotV10CurrentSession);');return once(s,'return {history:r.output,handoff:o.handoff,limit:o.limit,probe:!!o.probe,delta:r.delta}',"return {history:r.output,handoff:o.handoff,limit:o.limit,probe:!!o.probe,delta:r.delta,v10Auto:!(o.pins?.length||o.skip?.length||o.project||o.note||o.handoff===false||o.limit!==18000||o.recent!==24||o.search===false)}")}
 function bridge(s){
  s=once(s,'  const beforeSend=performance.now();','  const t4=Date.now();\n  const beforeSend=performance.now();');
  s=once(s,'  const started = performance.now();','  const t5=Date.now();\n  const started = performance.now();');

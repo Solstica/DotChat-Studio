@@ -6,7 +6,7 @@ const q=require('./queue.cjs'),mem=require('./memory.cjs'),projects=require('./p
 const iso=()=>new Date().toISOString();
 function createHost(root,{background=true}={}){
  const legacy=oldHost(root),wr=path.join(root,'data','studio-v9-workspace'),marker=path.join(wr,'workspace.local.json');
- const contexts=new Map(),workerFile=path.join(__dirname,'worker.cjs');let cached=null,timer=null,children=0;
+ const contexts=new Map(),workerFile=path.join(__dirname,'worker.cjs');let cached=null,timer=null,children=0,gitReaders=0;
  function db(init=false){if(cached)return cached;if(!init&&!fs.existsSync(marker))return null;
   cached=openWorkspace(wr,{init});cached.db.exec('CREATE TABLE IF NOT EXISTS v10_scope(host TEXT PRIMARY KEY REFERENCES v10_hosts(host),repo TEXT); CREATE TABLE IF NOT EXISTS v10_ref_policy(host TEXT PRIMARY KEY,enabled INTEGER NOT NULL);');
   // Do not resubmit interrupted work. Only change evidence for this installation's V10 bindings.
@@ -64,7 +64,7 @@ function createHost(root,{background=true}={}){
   const result=resolve(w,s.id,{text,turnId:id,userMessageId:id,packet,continuity:packet?.delta&&h.messages.at(-1)?.meta?.continuity?.status==='verified'?'verified':'unknown',allowAgentReplacement:!packet?.delta,agentAccessConfirmed:okAccess,remoteVerifiedAt:st.last_success,remoteVerifiedRevision:st.revision,allowVerifiedAutoPointer:okAccess&&w.db.prepare('SELECT enabled FROM v10_ref_policy WHERE host=?').get(h.id)?.enabled!==0,forceLocal:!okAccess});
   // Verified lightweight packets can contain explicit pins; v10Auto alone authorizes replacement of direct history.
   if(packet?.delta&&packet.v10Auto!==true){result.body=packet.history;result.provided_reference=false;result.revision=null;result.mode='A';result.reason='verified explicit delta (no replacement)'}
-  const diag={...result,body:undefined,source:result.source||result.mode,confirmed_agent_read:false,project:s.project,branch:s.branch,t2:Date.now()};setContext(h.id,diag);return {...result,protocol:mem.protocolPrompt(id)}
+  const diag={...result,body:undefined,source:result.source||result.mode,confirmed_agent_read:false,project:s.project,branch:s.branch,t2:Date.now()};setContext(h.id,diag);return {...result,protocol:result.provided_reference&&result.protocolReady?mem.shortProtocolPrompt(id):mem.protocolPrompt(id)}
  }
  function plan(h,text,id,packet){
   try{return planInternal(h,text,id,packet)}catch{
@@ -85,6 +85,22 @@ function createHost(root,{background=true}={}){
  function notePrompt(h,n,ref,detail){if(!detail?.v10)return legacy.notePrompt(h,n,ref);const d=contexts.get(h)||{};
   // Do not retain history/body or prompt text in diagnostics.
   setContext(h,{...d,body:undefined,direct_chars:n,...detail,t2:Date.now(),measurement:'UTF-16 characters; bridge length only when returned by bridge',confirmed_agent_read:false})}
+ function viewGit(w,r,body){
+  if(gitReaders>=2)throw Error('工作区 Git 查询正忙，请刷新');
+  const worktree=w.worktree(r.id),script=path.join(root,'v7-git.cjs');
+  if(!fs.existsSync(script))throw Error('当前 Git 工作区接口尚未升级');
+  const allowed=new Set(['PATH','PATHEXT','WINDIR','SYSTEMROOT','SYSTEMDRIVE','COMSPEC','TEMP','TMP','TMPDIR','LANG','LC_ALL','USERPROFILE','HOME']);
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toUpperCase())));gitReaders++;
+  return new Promise((resolve,reject)=>{
+   let child;try{
+    child=cp.execFile(process.execPath,[script,'workspace-view'],{env,windowsHide:true,timeout:30000,maxBuffer:4*1024*1024,encoding:'utf8'},(err,stdout)=>{
+     gitReaders--;if(err)return reject(Error('工作区 Git 查询未完成，请刷新'));
+     try{const r=JSON.parse(stdout);if(r.ok!==true)throw Error(r.error||'工作区 Git 查询失败');resolve(r.result)}catch(e){reject(e)}
+    });
+    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({root:worktree,branch:r.branch,sid:r.id,project:r.project,body}));
+   }catch(e){gitReaders--;child?.kill();reject(Error('无法启动工作区 Git 查询'))}
+  })
+ }
  const respond=(res,status,x)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(x));return true};
  async function handle(req,res,url,load){
   if(url.pathname!=='/api/v9/workspace')return false;
@@ -96,6 +112,10 @@ function createHost(root,{background=true}={}){
    if(body.op==='status'){if(!b&&!cfg.enabled&&!contexts.has(id)){// V9 pointer audit is recorded in its original host.
       if(r){const d=legacyDiagnostics.get(id)||{};return respond(res,200,{initialized:!!w,session:{...w.status(r.id),count:w.db.prepare('SELECT count(*) n FROM messages WHERE session=?').get(r.id).n},settings:cfg,context:d,memories:[]})}}
     return respond(res,200,{initialized:!!w,session:r?{...w.status(r.id),count:w.db.prepare('SELECT count(*) n FROM messages WHERE session=?').get(r.id).n}:null,temporary:!!b?.temporary,context:contexts.get(id)||legacyDiagnostics.get(id)||{source:'not-yet-dispatched',confirmed_agent_read:false},settings:cfg,projectBinding:b?.sid&&!b.temporary?projects.binding(w,b.sid):null,sharedMemories:b?.sid&&!b.temporary?projects.shared(w,b.sid):[],queue:b?.sid&&!b.temporary?q.queueStatus(w,b.sid):null,memories:list().slice(0,100)})}
+   if(body.op==='git-view'){
+    if(!r||b?.temporary||r.state!=='active')throw Error(b?.temporary?'临时对话没有长期工作区分支':'当前对话未绑定工作区；不会回落到其他仓库');
+    return respond(res,200,await viewGit(w,r,body.gitOp))
+   }
    if(body.op==='memories')return respond(res,200,{items:list().slice(0,200)});
    if(body.confirm!==true)throw Error('需要明确确认');
    if(body.op==='configure'){if(!['local','manual','background'].includes(body.mode)||!/^([a-z0-9][a-z0-9_-]{0,63})$/.test(body.project||'default'))throw Error('无效配置');

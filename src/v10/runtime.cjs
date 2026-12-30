@@ -43,6 +43,12 @@ function checkpoint(w,s){
   if(!watermark&&sess.checkpoint===head){w.db.exec('COMMIT');return head}
   count=w.db.prepare('SELECT coalesce(max(seq),0) n FROM messages WHERE session=?').get(s).n;
   const p=memory.projection(w,s),legacy=w.memories(s,{all:true}).map(({session,...m})=>m);
+  // Only replace the original generated template. Preserve any custom
+  // AGENTS file; an unrecognized pinned guide will use the inline fallback.
+  const guide=safePath(tree,'AGENTS.md',{file:true});
+  const existingGuide=fs.existsSync(guide)?fs.readFileSync(guide,'utf8'):null;
+  if(existingGuide===memory.ORIGINAL_WORKSPACE_AGENTS||existingGuide===memory.workspaceProtocol())set('AGENTS.md',memory.workspaceProtocol());
+
   const facts=(p.history||[]).map(exportFact),mem=[...legacy,...facts];
   if(!sess.project.startsWith('isolated-'))set(project+'/PROJECT.md','# Project '+sess.project+'\nSession-specific facts and sources: '+prefix+'/CONTEXT.md.\n');
   set(prefix+'/SESSION.json',json({schema_version:1,workspace_version:10,session_id:s,display_title:sess.title,project_id:sess.project,branch:sess.branch,created_at:sess.created,logical_agent_id:sess.logical_agent,parent_session:sess.parent,fork_point:sess.fork_point,archived:sess.state==='archived',current_turn:count}));

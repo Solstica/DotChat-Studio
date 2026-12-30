@@ -55,3 +55,20 @@ test('mock new-agent restore reads only pinned revision/session files; old corre
  assert.equal(facts.length,1);assert.match(facts[0].body,/3\.6/);assert.doesNotMatch(facts[0].body,/2\.7/);assert.match(read(prefix+'/CURRENT.md'),/3\.6/);assert.match(read(prefix+'/CONTEXT.md'),/memory-two/);assert.ok(history.some(m=>m.status==='inactive'&&m.body.includes('2.7')));assert.ok(history.some(m=>m.status==='confirmed'&&m.supersedes));
  const index=JSON.parse(read(prefix+'/conversations/index.json'));const raw=index.chunks.flatMap(c=>JSON.parse(read(prefix+'/conversations/chunks/'+c.file)));assert.equal(raw.find(row=>row.mid==='memory-two').body,source2);
 });
+
+test('old pinned AGENTS cannot authorize short schema; newer exact pinned AGENTS can',()=>{
+ const {Workspace}=require('../../src/v9/workspace.cjs'),mem=require('../../src/v10/memory.cjs'),legacy=Workspace.init(path.join(root,'legacy-guide'));
+ const id=legacy.create({project:'legacyguide'}).id;legacy.append(id,{id:'before-schema',role:'user',content:'synthetic prior conversation'});
+ const old=legacy.checkpoint(id);legacy.close();
+ const live=openWorkspace(path.join(root,'legacy-guide'));
+ try{
+  const now=Date.now(),opts={text:'继续项目',agentAccessConfirmed:true,allowVerifiedAutoPointer:true,remoteVerifiedRevision:old,remoteVerifiedAt:now,nowMs:now};
+  live.db.prepare("UPDATE sessions SET remote_repo='example/private',remote_revision=?,sync_state='synced' WHERE id=?").run(old,id);
+  const oldRef=resolve(live,id,opts);assert.equal(oldRef.mode,'B');assert.equal(oldRef.protocolReady,false);
+  live.append(id,{id:'after-schema',role:'user',content:'synthetic latest message'});const next=live.checkpoint(id);
+  assert.notEqual(next,old);assert.equal(git(['--git-dir='+live.bare,'show',next+':AGENTS.md']),mem.workspaceProtocol().trim());
+  live.db.prepare("UPDATE sessions SET remote_revision=?,sync_state='synced' WHERE id=?").run(next,id);
+  const nextRef=resolve(live,id,{...opts,remoteVerifiedRevision:next});assert.equal(nextRef.mode,'B');assert.equal(nextRef.protocolReady,true);
+  assert.ok(mem.shortProtocolPrompt('next-turn').length<mem.protocolPrompt('next-turn').length);
+ }finally{live.close()}
+});

@@ -222,7 +222,16 @@ test('actual patched local session + bridge routes; mock only the upstream trans
   assert.match(git(['-C',tree,'show','HEAD:sessions/'+st.session.id+'/CURRENT.md']),/3\.6/);
   const context=git(['-C',tree,'show','HEAD:sessions/'+st.session.id+'/CONTEXT.md']);assert.match(context,/3\.6/);assert.match(context,new RegExp(old));assert.doesNotMatch(context,/8\.4/);
   routeMode='spawn';memoryFixture=turn=>[fact(turn,7.2,'界面厚度 7.2 μm')];await send(b,[],'v10other1','材料制备原理 界面厚度 7.2 μm');await result(b);assert.equal((await ws(b,{op:'status'})).session.project,'course');assert.doesNotMatch(messages.at(-1).text,/3\.6/);
-  const temporary=await create();await ws(temporary,{op:'temporary',confirm:true});memoryFixture=()=>[];await send(temporary,[],'v10temp01','临时会话');await result(temporary);assert.equal((await ws(temporary,{op:'status'})).temporary,true);assert.doesNotMatch(messages.at(-1).text,/DOTCHAT_MEMORY_V1/);
+  // Existing Fork graph is scoped by server-side chat binding, not a browser supplied path/ref.
+  const bState=await ws(b,{op:'status'});await ws(b,{op:'checkpoint',confirm:true});
+  for(let i=0;i<100;i++){if((await ws(b,{op:'status'})).session.pending===0)break;await delay(100)}
+  const ga=await ws(a,{op:'git-view',gitOp:{op:'history'}}),gb=await ws(b,{op:'git-view',gitOp:{op:'history'}});
+  assert.equal(ga.branch,st.session.branch);assert.equal(gb.branch,bState.session.branch);assert.notEqual(ga.head,gb.head);assert.ok(!ga.rows.some(x=>x.id===gb.head));
+  const files=await ws(a,{op:'git-view',gitOp:{op:'tree',commit:ga.head,dir:'sessions'}});assert.deepEqual(files.entries.map(x=>x.name),[st.session.id]);
+  const snap=await ws(a,{op:'git-view',gitOp:{op:'preview',commit:ga.head,file:'sessions/'+st.session.id+'/CONTEXT.md'}});assert.match(snap.text,/3\.6/);
+  await assert.rejects(ws(a,{op:'git-view',gitOp:{op:'history',ref:gb.head}}),/不属于当前会话/);
+  await assert.rejects(ws(a,{op:'git-view',gitOp:{op:'commit',file:'x'}}),/只读/);
+  const temporary=await create();await ws(temporary,{op:'temporary',confirm:true});memoryFixture=()=>[];await send(temporary,[],'v10temp01','临时会话');await result(temporary);assert.equal((await ws(temporary,{op:'status'})).temporary,true);assert.doesNotMatch(messages.at(-1).text,/DOTCHAT_MEMORY_V1/);await assert.rejects(ws(temporary,{op:'git-view',gitOp:{op:'history'}}),/临时对话/);
   // Manual sync policy prevents the production worker calling any network adapter.
   // The test performs the real Git push into an isolated bare Git repository,
   // then injects the exact verified adapter proof for this fixture only.
@@ -236,11 +245,11 @@ test('actual patched local session + bridge routes; mock only the upstream trans
     const adapter={verify:name=>({name,visibility:'PRIVATE'}),head:(_name,branch)=>git(['--git-dir='+fakeRemote,'rev-parse','refs/heads/'+branch],{allowFailure:true}),push:(_name,branch,rev,bare)=>git(['--git-dir='+bare,'push',fakeRemote,rev+':refs/heads/'+branch])};
     const synced=w.sync(cx.session.id,'Example/Private',{confirm:true,adapter});pinned=synced.remote_revision;
     w.db.prepare("UPDATE v10_outbox SET last_success=?,revision=?,state='SYNCED',due_ms=NULL WHERE session=?").run(Date.now(),pinned,cx.session.id);
-    const recovered=JSON.parse(git(['--git-dir='+fakeRemote,'show',pinned+':sessions/'+cx.session.id+'/memory/confirmed.json']));assert.equal(recovered[0].v10.value,3.6);
+    const recovered=JSON.parse(git(['--git-dir='+fakeRemote,'show',pinned+':sessions/'+cx.session.id+'/memory/confirmed.json']));assert.equal(recovered[0].v10.value,3.6);assert.match(git(['--git-dir='+fakeRemote,'show',pinned+':AGENTS.md']),/DOTCHAT_MEMORY_V1 stable schema 1/);
   }finally{w.close()}
   memoryFixture=()=>[];routeMode='recovered';n=calls.length;await send(c,[],'v10ref002','继续该实验',202,cs.messages.length);cs=await result(c);
-  assert.deepEqual(calls.slice(n),['prepare','send','read']);assert.match(messages.at(-1).text,/Git 工作区引用/);assert.match(messages.at(-1).text,new RegExp(pinned));assert.doesNotMatch(messages.at(-1).text,/SYNTHETIC_PRIVATE_RAW_PHRASE/);
-  const pointerState=await ws(c,{op:'status'});assert.equal(pointerState.context.mode,'B');assert.equal(pointerState.context.confirmed_agent_read,false);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);assert.match(messages.at(-1).text,/Git 工作区引用/);assert.match(messages.at(-1).text,new RegExp(pinned));assert.doesNotMatch(messages.at(-1).text,/SYNTHETIC_PRIVATE_RAW_PHRASE|更新后的累计交接摘要|schema_version.*memory_delta/);assert.match(messages.at(-1).text,/stable schema 1/);assert.match(messages.at(-1).text,/CURRENT\.md、CONTEXT\.md/);
+  const pointerState=await ws(c,{op:'status'});assert.equal(pointerState.context.mode,'B');assert.equal(pointerState.context.protocolReady,true);assert.equal(pointerState.context.confirmed_agent_read,false);
   console.log('V10 mock bridge actual envelope characters:',pointerState.context.stats.actual_total_chars,'; local context characters:',pointerState.context.stats.context_chars);
   memoryFixture=null;routeMode='reuse';
  });
