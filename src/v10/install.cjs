@@ -6,12 +6,13 @@ const journal='data/studio-v6-backup/v10-memory-layer.json';
 const v9Journal='data/studio-v6-backup/v9-workspace-layer.json';
 const migrationDb='data/studio-v9-workspace/workspace.sqlite';
 const core=['server.mjs','public/studio-v9.js','dot_subagent_server.cjs','public/app.js'];
-const runtime=['runtime','host','queue','worker','resolver','memory'].map(f=>'studio-v10/'+f+'.cjs');
-const names=[...core,...runtime];
+const runtime=['runtime','host','queue','worker','resolver','memory','projects'].map(f=>'studio-v10/'+f+'.cjs');
+const fullNames=[...core,...runtime];
 const hash=s=>s===null?null:crypto.createHash('sha256').update(s).digest('hex');
 const normal=s=>s===null?null:hash(s.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').trimEnd());
 const guard=(ok,msg)=>{if(!ok)throw Error(msg)};
 function install(root,mode){
+ let names=[...fullNames];
  guard(['check','apply','undo'].includes(mode),'Unknown V10 install mode');
  root=path.resolve(root);const real=fs.realpathSync(root);
  guard((process.platform==='win32'?real.toLowerCase():real)===(process.platform==='win32'?root.toLowerCase():root),'Use physical host directory');
@@ -67,6 +68,9 @@ function install(root,mode){
  let before,after,backup=null,createdV9=false;
  if(old!==null){
   const j=JSON.parse(old);
+  const previous=fullNames.filter(f=>f!=='studio-v10/projects.cjs');
+  const legacy=j?.format===1&&Object.keys(j.before||{}).length===previous.length&&Object.keys(j.after||{}).length===previous.length&&previous.every(f=>Object.hasOwn(j.before,f)&&Object.hasOwn(j.after,f));
+  if(legacy){guard(read('studio-v10/projects.cjs')===null,'Unexpected new runtime in previous package');names=previous}
   guard(j?.format===1&&Object.keys(j.before||{}).length===names.length&&Object.keys(j.after||{}).length===names.length,'Unknown V10 manifest');
   for(const f of names){
    guard(Object.hasOwn(j.before,f)&&/^[a-f0-9]{64}$/.test(j.after[f]),'Incomplete V10 manifest: '+f);
@@ -79,7 +83,12 @@ function install(root,mode){
   if(mode!=='undo'){
    guard(complete,'Interrupted upgrade/rollback; run rollback before retrying');
    const expected=payload(j.before);
-   for(const f of names)guard(hash(expected[f])===j.after[f],'Package mismatch: use installed V10 package or rollback first');
+   const same=!legacy&&names.every(f=>hash(expected[f])===j.after[f]);
+   if(!same){
+    if(mode==='check')return {state:'v10-upgrade-required',backup:j.databaseBackup||null,data_preserved:true};
+    // Only exact validated old/new assets are reversible; never overwrite a drifted host.
+    install(root,'undo');return install(root,'apply')
+   }
    return {state:'v10-installed',backup:j.databaseBackup||null,data_preserved:true};
   }
   before=current;after=j.before;backup=j.databaseBackup||null;

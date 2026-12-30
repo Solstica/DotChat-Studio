@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const oldPath=path.basename(__dirname)==='studio-v10'?'../studio-v9/':'../v9/';
 const {createHost:oldHost}=require(oldPath+'host.cjs'),{openWorkspace}=require('./runtime.cjs');
-const q=require('./queue.cjs'),mem=require('./memory.cjs'),{resolve}=require('./resolver.cjs');
+const q=require('./queue.cjs'),mem=require('./memory.cjs'),projects=require('./projects.cjs'),{resolve}=require('./resolver.cjs');
 const iso=()=>new Date().toISOString();
 function createHost(root,{background=true}={}){
  const legacy=oldHost(root),wr=path.join(root,'data','studio-v9-workspace'),marker=path.join(wr,'workspace.local.json');
@@ -10,12 +10,12 @@ function createHost(root,{background=true}={}){
  function db(init=false){if(cached)return cached;if(!init&&!fs.existsSync(marker))return null;
   cached=openWorkspace(wr,{init});cached.db.exec('CREATE TABLE IF NOT EXISTS v10_scope(host TEXT PRIMARY KEY REFERENCES v10_hosts(host),repo TEXT); CREATE TABLE IF NOT EXISTS v10_ref_policy(host TEXT PRIMARY KEY,enabled INTEGER NOT NULL);');
   // Do not resubmit interrupted work. Only change evidence for this installation's V10 bindings.
-  cached.tx(()=>{for(const a of cached.db.prepare("SELECT session,task_id FROM tasks WHERE status='submitted' AND session IN (SELECT sid FROM v10_hosts WHERE temporary=0)").all()){
+  cached.tx(()=>{cached.db.prepare("INSERT OR IGNORE INTO v10_outbox(session) SELECT sid FROM v10_hosts WHERE temporary=0 AND sid IS NOT NULL").run();for(const a of cached.db.prepare("SELECT session,task_id FROM tasks WHERE status='submitted' AND session IN (SELECT sid FROM v10_hosts WHERE temporary=0)").all()){
    cached.db.prepare("UPDATE tasks SET status='unknown' WHERE session=? AND task_id=?").run(a.session,a.task_id);cached.event(a.session,'recover-'+a.task_id,'task-recovery')
   }});return cached}
  function config(w){const x=w?.db.prepare('SELECT * FROM v10_host_config WHERE id=1').get();
   if(!x)return {enabled:false,mode:'local',repo:null,project:'default',agentAccessConfirmed:false};
-  const c=q.settings(w);return {enabled:true,mode:c.mode==='auto'?'background':c.mode,repo:c.repo,project:x.project,agentAccessConfirmed:!!x.agent_access}}
+  const c=q.settings(w);return {enabled:true,mode:c.mode==='auto'?'background':c.mode,repo:c.repo,project:x.project,agentAccessConfirmed:!!x.agent_access,...projects.policy(w)}}
  const hostRow=(w,h)=>w?.db.prepare('SELECT * FROM v10_hosts WHERE host=?').get(h);
  function setContext(id,record){if(!contexts.has(id)&&contexts.size>=128)contexts.delete(contexts.keys().next().value);contexts.set(id,record)}
  function wake(ms=100){if(!background||timer)return;timer=setTimeout(()=>{timer=null;try{const w=db();if(!w)return;
@@ -26,9 +26,9 @@ function createHost(root,{background=true}={}){
  if(fs.existsSync(marker))wake(2500);
  function bind(w,h,c){
   if(w.binding(h.id)||hostRow(w,h.id)||h.messages.length)return null;
-  const r=w.create({hostId:h.id,title:h.agentName||'Untitled',project:c.project});
+  const r=w.create({hostId:h.id,title:h.agentName||'Untitled',project:c.automatic?projects.isolated():c.project});
   w.tx(()=>{w.db.prepare('INSERT INTO v10_hosts VALUES(?,?,0)').run(h.id,r.id);
-   w.db.prepare('INSERT INTO v10_scope VALUES(?,?)').run(h.id,c.mode==='local'?null:c.repo)});
+   w.db.prepare('INSERT INTO v10_scope VALUES(?,?)').run(h.id,c.mode==='local'?null:c.repo);projects.registerSession(w,r.id,c.automatic)});
   q.enqueue(w,r.id);return r
  }
  function created(h){try{const w=db(),c=config(w);if(c.enabled)bind(w,h,c)}catch{console.error('[V10] New local branch could not be provisioned; original chat retained.')} }
@@ -54,8 +54,8 @@ function createHost(root,{background=true}={}){
   else if(status==='failed'){const x=w.db.prepare('SELECT status FROM tasks WHERE session=? AND task_id=?').get(b.sid,id);if(x?.status==='submitted')w.transition(b.sid,id,'unknown');else if(x?.status==='prepared')w.transition(b.sid,id,'blocked')}
   else w.transition(b.sid,id,status);q.enqueue(w,b.sid);wake()
  }catch{console.error('[V10] Task journal unavailable; routing remains authoritative.')}}
- function plan(h,text,id,packet){
-  const w=db(),b=hostRow(w,h.id);if(!b||b.temporary)return null;const c=config(w),s=w.row(b.sid),st=q.queueStatus(w,s.id);
+ function planInternal(h,text,id,packet){
+  const w=db(),b=hostRow(w,h.id);if(!b||b.temporary)return null;projects.finalize(w,b.sid,text);const c=config(w),s=w.row(b.sid),st=q.queueStatus(w,s.id);
   const stored=w.db.prepare('SELECT seq,mid,role,body FROM messages WHERE session=? ORDER BY seq DESC LIMIT 1').get(s.id);
   const right=h.messages.length-s.start_after===(stored?.seq||0)&&(!stored||(h.messages.at(-1)?.id===stored.mid&&h.messages.at(-1)?.role===stored.role&&(h.messages.at(-1)?.content||'')===stored.body));
   const manual=packet&&packet.v10Auto!==true&&!packet.delta;
@@ -65,6 +65,14 @@ function createHost(root,{background=true}={}){
   // Verified lightweight packets can contain explicit pins; v10Auto alone authorizes replacement of direct history.
   if(packet?.delta&&packet.v10Auto!==true){result.body=packet.history;result.provided_reference=false;result.revision=null;result.mode='A';result.reason='verified explicit delta (no replacement)'}
   const diag={...result,body:undefined,source:result.source||result.mode,confirmed_agent_read:false,project:s.project,branch:s.branch,t2:Date.now()};setContext(h.id,diag);return {...result,protocol:mem.protocolPrompt(id)}
+ }
+ function plan(h,text,id,packet){
+  try{return planInternal(h,text,id,packet)}catch{
+   // Do not block ordinary chat on an unavailable local index; retain same-session
+   // original host routing, never switch to another project or retry a task.
+   setContext(h.id,{mode:'D',source:'local-workspace-unavailable',reason:'workspace plan failed; original same-session context retained',confirmed_agent_read:false});
+   return null
+  }
  }
  function split(id,answer,turn){const w=db(),b=hostRow(w,id);if(!b||b.temporary)return {text:answer};try{return mem.splitReply(answer,turn)}catch{return {text:answer,error:'parser_failed'}}}
  function record(h,turn,x,raw,metrics){try{const w=db(),b=hostRow(w,h);if(!b||b.temporary)return;
@@ -87,22 +95,33 @@ function createHost(root,{background=true}={}){
    const list=()=>!b?.sid||b.temporary?[]:mem.list(w,b.sid,{all:true,scope:body.scope,search:body.search});
    if(body.op==='status'){if(!b&&!cfg.enabled&&!contexts.has(id)){// V9 pointer audit is recorded in its original host.
       if(r){const d=legacyDiagnostics.get(id)||{};return respond(res,200,{initialized:!!w,session:{...w.status(r.id),count:w.db.prepare('SELECT count(*) n FROM messages WHERE session=?').get(r.id).n},settings:cfg,context:d,memories:[]})}}
-    return respond(res,200,{initialized:!!w,session:r?{...w.status(r.id),count:w.db.prepare('SELECT count(*) n FROM messages WHERE session=?').get(r.id).n}:null,temporary:!!b?.temporary,context:contexts.get(id)||legacyDiagnostics.get(id)||{source:'not-yet-dispatched',confirmed_agent_read:false},settings:cfg,queue:b?.sid&&!b.temporary?q.queueStatus(w,b.sid):null,memories:list().slice(0,100)})}
+    return respond(res,200,{initialized:!!w,session:r?{...w.status(r.id),count:w.db.prepare('SELECT count(*) n FROM messages WHERE session=?').get(r.id).n}:null,temporary:!!b?.temporary,context:contexts.get(id)||legacyDiagnostics.get(id)||{source:'not-yet-dispatched',confirmed_agent_read:false},settings:cfg,projectBinding:b?.sid&&!b.temporary?projects.binding(w,b.sid):null,sharedMemories:b?.sid&&!b.temporary?projects.shared(w,b.sid):[],queue:b?.sid&&!b.temporary?q.queueStatus(w,b.sid):null,memories:list().slice(0,100)})}
    if(body.op==='memories')return respond(res,200,{items:list().slice(0,200)});
    if(body.confirm!==true)throw Error('需要明确确认');
    if(body.op==='configure'){if(!['local','manual','background'].includes(body.mode)||!/^([a-z0-9][a-z0-9_-]{0,63})$/.test(body.project||'default'))throw Error('无效配置');
-    w=db(true);q.configure(w,{mode:body.mode,repo:body.repo||null,confirm:true});
+    w=db(true);const registry=projects.validate(body.projects||[]);q.configure(w,{mode:body.mode,repo:body.repo||null,confirm:true});projects.configure(w,{automatic:body.automatic===true,projects:registry});
     w.db.prepare('INSERT OR REPLACE INTO v10_host_config VALUES(1,?,?)').run(body.project||'default',body.agentAccessConfirmed===true?1:0);
     cfg=config(w);if(!h.messages.length&&!b&&!r)bind(w,h,cfg);wake();return respond(res,200,{settings:cfg,legacy_history_imported:false})}
    if(body.op==='temporary'){w=db(true);if(h.messages.length||r&&(!b||r.remote_revision))throw Error('请在新空对话中选择临时模式');
     if(r){q.pause(w,r.id,true);w.archive(r.id)}
     w.db.prepare('INSERT INTO v10_hosts(host,sid,temporary) VALUES(?,NULL,1) ON CONFLICT(host) DO UPDATE SET temporary=1').run(id);return respond(res,200,{temporary:true})}
-   if(body.op==='bind'){w=db(true);if(b?.temporary)throw Error('临时对话不允许重绑');r=w.create({title:h.agentName,project:body.project||'default',hostId:id,startAfter:h.messages.length});return respond(res,201,{session:r,local_only:true})}
+   if(body.op==='bind'||body.op==='adopt-v9'){
+    w=db(true);if(b?.temporary)throw Error('临时对话不允许重绑');
+    if(body.op==='adopt-v9'&&!r)throw Error('没有原 V9 绑定');
+    r=r||w.create({title:h.agentName,project:body.project||'default',hostId:id,startAfter:h.messages.length});
+    if(config(w).enabled&&!b){
+      w.tx(()=>{w.db.prepare('INSERT INTO v10_hosts VALUES(?,?,0)').run(id,r.id);w.db.prepare('INSERT INTO v10_scope VALUES(?,NULL)').run(id);projects.registerSession(w,r.id,false)});
+      q.enqueue(w,r.id);wake();
+    }
+    return respond(res,body.op==='bind'?201:200,{session:r,local_only:true})
+   }
    if(!w||!r||b?.temporary)throw Error('尚未绑定或为临时对话');
+   if(body.op==='select-project'&&b){if(projects.binding(w,r.id).state!=='pending')throw Error('项目已固定；请新建对话避免混合历史');const target=projects.finalize(w,r.id,'',body.project);q.enqueue(w,r.id);wake();return respond(res,200,{projectBinding:target})}
    if(body.op==='pointer'){w.enablePointer(r.id,body.enabled===true,{confirmed:body.agentAccessConfirmed===true});if(b)w.db.prepare('INSERT OR REPLACE INTO v10_ref_policy VALUES(?,?)').run(id,body.enabled===true?1:0);return respond(res,200,{session:w.status(r.id)})}
    if(body.op==='checkpoint'){capture(h);if(!b){w.checkpoint(r.id);return respond(res,200,{session:w.status(r.id)})}q.enqueue(w,r.id,{immediate:true})}
-   else if(body.op==='sync'){if(!b)throw Error('旧会话不在自动上传授权范围内');if(!q.queueStatus(w,r.id).enrolled)q.enroll(w,r.id,{confirm:true});q.retry(w,r.id,{sync:true})}
+   else if(body.op==='sync'){if(!b)throw Error('旧会话不在自动上传授权范围内');if(!q.queueStatus(w,r.id).enrolled){q.enroll(w,r.id,{confirm:true});w.db.prepare('UPDATE v10_scope SET repo=? WHERE host=?').run(q.settings(w).repo,id)}q.retry(w,r.id,{sync:true})}
    else if(['pause','resume'].includes(body.op)&&b)q.pause(w,r.id,body.op==='pause');
+   else if(body.op==='share'&&b){mem.shareProject(w,r.id,body.id);q.enqueue(w,r.id)}
    else if(body.op==='review'&&b){const review=mem.review||mem.reviewMemory;review(w,r.id,body.id,body.action);q.enqueue(w,r.id)}
    else throw Error('未知操作或未授权范围');
    wake();return respond(res,200,{session:w.status(r.id),queue:q.queueStatus(w,r.id)})

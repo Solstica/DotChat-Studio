@@ -27,6 +27,7 @@ test('pinned private revision verified in current cache, only raw message increm
  const now=1000000,opts={text:'继续实验参数',agentAccessConfirmed:true,remoteVerifiedRevision:revision,remoteVerifiedAt:now,nowMs:now};
  const r=resolve(w,a,opts);assert.equal(r.mode,'B',r.reason);assert.equal(r.revision,revision);assert.equal(r.provided_reference,true);assert.equal(r.confirmed_agent_read,false);assert.doesNotMatch(r.body,/Unrelated synthetic item|first-a/);
  seed(a,'local-delta','新消息：不要读取其他会话。');const d=resolve(w,a,opts);assert.equal(d.mode,'B',d.reason);assert.match(d.body,/local-delta/);assert.doesNotMatch(d.body,/private-b/);
+ const later=w.checkpoint(a);assert.notEqual(later,revision);const overlay=resolve(w,a,opts);assert.equal(overlay.mode,'B',overlay.reason);assert.equal(overlay.revision,revision);assert.match(overlay.body,/local-delta/);
  assert.notEqual(resolve(w,a,{...opts,agentAccessConfirmed:false}).mode,'B');assert.notEqual(resolve(w,a,{...opts,remoteVerifiedAt:0}).mode,'B');assert.notEqual(resolve(w,a,{...opts,forceLocal:true}).mode,'B');assert.notEqual(resolve(w,a,{...opts,remoteVerifiedRevision:'f'.repeat(40)}).mode,'B');
  w.db.prepare('UPDATE sessions SET pointer_enabled=0 WHERE id=?').run(a);assert.notEqual(resolve(w,a,opts).mode,'B');assert.equal(resolve(w,a,{...opts,allowVerifiedAutoPointer:true}).mode,'B');
  w.memory(a,{kind:'parameter',content:'界面厚度新状态待确认',sourceType:'user'});assert.notEqual(resolve(w,a,opts).mode,'B');

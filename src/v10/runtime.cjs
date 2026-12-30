@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const legacy=path.basename(__dirname)==='studio-v10'?'../studio-v9/':'../v9/';
 const {Workspace}=require(legacy+'workspace.cjs'),{git,safePath,sha}=require(legacy+'git.cjs');
-const memory=require('./memory.cjs'),queue=require('./queue.cjs');
+const memory=require('./memory.cjs'),queue=require('./queue.cjs'),projects=require('./projects.cjs');
 const json=x=>JSON.stringify(x,null,2)+'\n',digest=x=>crypto.createHash('sha256').update(x).digest('hex');
 function write(tree,file,data){
  const target=safePath(tree,file,{file:true});fs.mkdirSync(path.dirname(target),{recursive:true});safePath(tree,file,{file:true});
@@ -21,13 +21,13 @@ function attach(w){
  CREATE INDEX IF NOT EXISTS v10_pending_events ON events(session,state);
  CREATE TABLE IF NOT EXISTS v10_attachment_refs(session TEXT NOT NULL,mid TEXT NOT NULL,refs TEXT NOT NULL,PRIMARY KEY(session,mid));
  CREATE TABLE IF NOT EXISTS v10_saves(session TEXT PRIMARY KEY,seq INTEGER NOT NULL,revision TEXT NOT NULL);`);
- memory.installMemory(w);queue.ensureQueue(w);
+ memory.installMemory(w);queue.ensureQueue(w);projects.install(w);
  w.checkpoint=s=>checkpoint(w,s);
  return w;
 }
 function openWorkspace(root,{init=false}={}){return attach(init?Workspace.init(root):new Workspace(root))}
 function checkpoint(w,s){
- const sess=w.row(s),tree=w.worktree(s),prefix='sessions/'+s, project='projects/'+sess.project;
+ let sess=w.row(s);const tree=w.worktree(s),prefix='sessions/'+s;
  if(!['active','archived'].includes(sess.state))throw Error('Workspace not provisioned');
  if(git(['-C',tree,'status','--porcelain']))throw Error('Workspace has uncommitted edits');
  const head=git(['-C',tree,'rev-parse','HEAD']);
@@ -38,12 +38,13 @@ function checkpoint(w,s){
  let watermark,count;const changed=[];
  const set=(f,body)=>{write(tree,f,body);changed.push(f)};
  w.db.exec('BEGIN');try{
+  sess=w.row(s);const project='projects/'+sess.project;
   watermark=w.db.prepare("SELECT coalesce(max(rowid),0) n FROM events WHERE session=? AND state='pending'").get(s).n;
   if(!watermark&&sess.checkpoint===head){w.db.exec('COMMIT');return head}
   count=w.db.prepare('SELECT coalesce(max(seq),0) n FROM messages WHERE session=?').get(s).n;
   const p=memory.projection(w,s),legacy=w.memories(s,{all:true}).map(({session,...m})=>m);
   const facts=(p.history||[]).map(exportFact),mem=[...legacy,...facts];
-  set(project+'/PROJECT.md','# Project '+sess.project+'\nSession-specific facts and sources: '+prefix+'/CONTEXT.md.\n');
+  if(!sess.project.startsWith('isolated-'))set(project+'/PROJECT.md','# Project '+sess.project+'\nSession-specific facts and sources: '+prefix+'/CONTEXT.md.\n');
   set(prefix+'/SESSION.json',json({schema_version:1,workspace_version:10,session_id:s,display_title:sess.title,project_id:sess.project,branch:sess.branch,created_at:sess.created,logical_agent_id:sess.logical_agent,parent_session:sess.parent,fork_point:sess.fork_point,archived:sess.state==='archived',current_turn:count}));
   set(prefix+'/CURRENT.md',p.current);set(prefix+'/CONTEXT.md',p.context);set(prefix+'/TASKS.md',p.tasks);
   set(prefix+'/tasks.json',json(w.db.prepare('SELECT task_id,status,created FROM tasks WHERE session=? ORDER BY created,task_id').all(s)));

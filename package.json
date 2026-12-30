@@ -1,6 +1,6 @@
 {
   "name": "dotchat-studio",
-  "version": "10.0.0-alpha.1",
+  "version": "10.0.0-alpha.2",
   "private": true,
   "engines": {
     "node": ">=24"

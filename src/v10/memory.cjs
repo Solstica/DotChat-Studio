@@ -1,5 +1,5 @@
 'use strict';
-const crypto=require('node:crypto');
+const crypto=require('node:crypto'),projects=require('./projects.cjs');
 const MAX_BYTES=32768, MAX_ITEM=24, MAX_TOTAL=48;
 const OPERATIONS=new Set(['add','update','supersede','invalidate','resolve','archive','candidate']);
 const SCOPES=new Set(['session','project','profile','work']);
@@ -261,6 +261,15 @@ function review(w,sid,id,action){
   return memoryRow(w.db.prepare('SELECT * FROM v10_memory WHERE session=? AND id=?').get(sid,id))
  })
 }
+function shareProject(w,sid,id){
+ installMemory(w);return projects.share(w,sid,id,{canShare:r=>{
+  const m=memoryRow(r),src=w.db.prepare("SELECT body FROM messages WHERE session=? AND mid=? AND role='user'").get(sid,r.source_message);
+  // A user must explicitly review the project-scope candidate, AND its current
+  // original source must support it. Hypotheses, assistant assertions and
+  // model-only extrapolation cannot be promoted to shared memory.
+  return !!src&&explicitValue({...m,operation:m.supersedes?'supersede':'add',source_role:r.source_role,evidence:r.evidence},src.body)
+ }})
+}
 function projection(w,sid){
  installMemory(w);const sess=w.row(sid);
  const rows=w.db.prepare('SELECT * FROM v10_memory WHERE session=? ORDER BY created_at,id').all(sid).map(memoryRow);
@@ -278,4 +287,4 @@ function projection(w,sid){
  const tasks='# Tasks\nDo not replay old tasks. Local journal and model reports are distinct.\n\n## Local execution journal\n'+boundedLines(actual,2500)+'\n\n## Agent reported work, decisions, questions and artifacts\n'+boundedLines(reported,2500)+'\n';
  return {current,context,tasks,confirmed,history}
 }
-module.exports={installMemory,protocolPrompt,splitReply,validateDelta,applyDelta,recordTurnIssue,listMemory,list,review,reviewMemory:review,projection};
+module.exports={installMemory,protocolPrompt,splitReply,validateDelta,applyDelta,recordTurnIssue,listMemory,list,review,reviewMemory:review,shareProject,projection};
