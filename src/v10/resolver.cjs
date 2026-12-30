@@ -84,7 +84,7 @@ function reference(w,s,o,l,end){
    if(base!==s.remote_revision)return {reason:'remote is not local checkpoint ancestor'};
    const revs=git(['--git-dir='+w.bare,'rev-list',s.remote_revision+'..'+s.checkpoint]).split('\n').filter(Boolean);
    if(revs.length>128)return {reason:'local revision delta bound exceeded'};
-   if(revs.some(rev=>w.db.prepare("SELECT 1 FROM events WHERE session=? AND revision=? AND kind!='message' LIMIT 1").get(s.id,rev)))return {reason:'non-message checkpoint changes beyond remote'};
+   if(revs.some(rev=>{const facts=w.db.prepare("SELECT count(*) n,sum(CASE WHEN kind!='message' THEN 1 ELSE 0 END) changed FROM events WHERE session=? AND revision=?").get(s.id,rev);return !facts.n||facts.changed}))return {reason:'non-message or unknown checkpoint changes beyond remote'};
  }
 
  const boundary=gitBoundary(w,s.id,s.remote_revision);if(boundary===null||boundary>end)return {reason:'pinned local checkpoint boundary unavailable'};

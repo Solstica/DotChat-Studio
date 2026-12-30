@@ -101,7 +101,7 @@
  }
  function context(c){
   const r=node('div'),x=record(c.context),stats=record(x.stats);
-  const fields=[['模式',modes[x.mode]??x.mode??x.source],['来源/原因',x.reason??x.fallback_reason??x.source],
+  const fields=[['记忆增量状态',x.memory_result??'未提供'],['模式',modes[x.mode]??x.mode??x.source],['来源/原因',x.reason??x.fallback_reason??x.source],
    ['输入字符',stats.user_chars??stats.input_chars??x.user_chars],
    ['直接历史字符',stats.history_chars??x.history_chars],
    ['记忆字符',stats.memory_chars??x.memory_chars],['Git 引用字符',stats.reference_chars??x.reference_chars],

@@ -1,4 +1,4 @@
-# V10 P0 local performance report
+# V10 P0 local performance report (Alpha.1 historic baseline; Alpha.2 rerun below)
 
 **Measured**, Node v24.24.0, Linux x64, Git local repository, temporary SQLite WAL database. Run `node scripts/bench-v10.cjs`. All messages and repository names are synthetic. No actual Dot request, remote GitHub push/read, API usage, credentials or user project was involved. Five local lookup executions per sample; reported search/resolver latency is median; other operations measured once. UTF-16 `String.length` is used for direct character lengths, not token count, bytes or actual network payload length.
 
