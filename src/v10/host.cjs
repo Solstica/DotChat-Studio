@@ -4,6 +4,8 @@ const oldPath=path.basename(__dirname)==='studio-v10'?'../studio-v9/':'../v9/';
 const {createHost:oldHost}=require(oldPath+'host.cjs'),{openWorkspace}=require('./runtime.cjs');
 const q=require('./queue.cjs'),mem=require('./memory.cjs'),projects=require('./projects.cjs'),{resolve}=require('./resolver.cjs');
 const iso=()=>new Date().toISOString();
+// A closed allowlist, not a model classifier; any other input keeps the normal protocol.
+const simpleGreeting=text=>/^(?:你好|您好|嗨|哈喽|早上好|下午好|晚上好|早安|晚安|hi|hello|hey)[!！。.]?$/iu.test(String(text).trim().normalize('NFKC'));
 function createHost(root,{background=true}={}){
  const legacy=oldHost(root),wr=path.join(root,'data','studio-v9-workspace'),marker=path.join(wr,'workspace.local.json');
  const contexts=new Map(),workerFile=path.join(__dirname,'worker.cjs');let cached=null,timer=null,children=0,gitReaders=0;
@@ -32,6 +34,13 @@ function createHost(root,{background=true}={}){
   q.enqueue(w,r.id);return r
  }
  function created(h){try{const w=db(),c=config(w);if(c.enabled)bind(w,h,c)}catch{console.error('[V10] New local branch could not be provisioned; original chat retained.')} }
+ function ensureEnrollment(w,h,sid){
+  // Persisted first human input is required: an empty chat may still become temporary.
+  // Only a scope captured at creation (or an explicit later sync) can enroll.
+  const eligible=w.db.prepare('SELECT repo FROM v10_scope WHERE host=?').get(h)?.repo,c=q.settings(w);
+  if(eligible&&c.mode!=='local'&&eligible===c.repo&&!q.queueStatus(w,sid).enrolled&&w.db.prepare("SELECT 1 FROM messages WHERE session=? AND role='user' LIMIT 1").get(sid)){q.enroll(w,sid,{confirm:true});wake();return true}
+  return false
+ }
  function capture(h){
   try{const w=db(),b=hostRow(w,h.id);if(!b)return legacy.capture(h);if(b.temporary)return;
    const r=w.row(b.sid),records=h.messages,start=r.start_after;
@@ -42,11 +51,8 @@ function createHost(root,{background=true}={}){
     const files=Array.isArray(m.images)?m.images:[];if(w.append(r.id,{id:m.id,role:m.role,content:m.content||'',createdAt:m.createdAt,attachments:files.length}))added++;
     if(files.length){const refs=files.slice(0,100).map(f=>({name:path.basename(String(f.name||'attachment').replaceAll('\\','/')).slice(0,160),type:String(f.mime||'').slice(0,80)}));w.db.prepare('INSERT OR REPLACE INTO v10_attachment_refs VALUES(?,?,?)').run(r.id,m.id,JSON.stringify(refs))}
    }
-   if(added){
-    const eligible=w.db.prepare('SELECT repo FROM v10_scope WHERE host=?').get(h.id)?.repo,c=q.settings(w);
-    if(eligible&&c.mode!=='local'&&eligible===c.repo&&!q.queueStatus(w,r.id).enrolled)q.enroll(w,r.id,{confirm:true});
-    q.enqueue(w,r.id);wake()
-   }
+   ensureEnrollment(w,h.id,r.id);
+   if(added){q.enqueue(w,r.id);wake()}
   }catch{console.error('[V10] Local capture incomplete; original host record retained.');setContext(h.id,{mode:'D',source:'capture-error',error:'local_record_mismatch',confirmed_agent_read:false})}
  }
  function task(h,id,text,status){try{const w=db(),b=hostRow(w,h);if(!b)return legacy.task(h,id,text,status);if(b.temporary)return;
@@ -54,27 +60,35 @@ function createHost(root,{background=true}={}){
   else if(status==='failed'){const x=w.db.prepare('SELECT status FROM tasks WHERE session=? AND task_id=?').get(b.sid,id);if(x?.status==='submitted')w.transition(b.sid,id,'unknown');else if(x?.status==='prepared')w.transition(b.sid,id,'blocked')}
   else w.transition(b.sid,id,status);q.enqueue(w,b.sid);wake()
  }catch{console.error('[V10] Task journal unavailable; routing remains authoritative.')}}
- function planInternal(h,text,id,packet){
+ function planInternal(h,text,id,packet,{attachments=0}={}){
   const w=db(),b=hostRow(w,h.id);if(!b||b.temporary)return null;projects.finalize(w,b.sid,text);const c=config(w),s=w.row(b.sid),st=q.queueStatus(w,s.id);
   const stored=w.db.prepare('SELECT seq,mid,role,body FROM messages WHERE session=? ORDER BY seq DESC LIMIT 1').get(s.id);
   const right=h.messages.length-s.start_after===(stored?.seq||0)&&(!stored||(h.messages.at(-1)?.id===stored.mid&&h.messages.at(-1)?.role===stored.role&&(h.messages.at(-1)?.content||'')===stored.body));
   const manual=packet&&packet.v10Auto!==true&&!packet.delta;
   if(manual||!right||packet?.probe&&!packet.delta){const mode=manual?'manual':'D';const obj={mode,source:manual?'user-selected-context':'bounded-host-fallback',reason:manual?'explicit client context':'continuity or local capture mismatch',body:manual||packet?.probe?packet.history:'',provided_reference:false,confirmed_agent_read:false,stats:{history_chars:manual||packet?.probe?packet.history.length:0}};setContext(h.id,obj);return {...obj,protocol:mem.protocolPrompt(id)}}
+  // Empty chat, strictly recognized greeting, no user-controlled context or attachment.
+  // This does not skip capture, routing, background checkpoint, or authorized sync.
+  if(!h.messages.length&&!stored&&!attachments&&!packet?.probe&&!packet?.delta&&simpleGreeting(text)){
+   const obj={mode:'D',source:'first-greeting',reason:'empty session greeting; no history or structured memory needed',body:'',provided_reference:false,confirmed_agent_read:false,stats:{history_chars:0,memory_chars:0,work_chars:0,reference_chars:0,delta_chars:0,context_chars:0,history_total:0,user_chars:text.length},project:s.project,branch:s.branch};
+   setContext(h.id,obj);return {...obj,protocol:'',expectFooter:false,noLegacyHandoff:true}
+  }
+  // Repair a crash between first message append and authorized enrollment, without adopting old history.
+  if(right&&stored)ensureEnrollment(w,h.id,s.id);
   const okAccess=c.agentAccessConfirmed&&c.mode!=='local'&&c.repo===s.remote_repo&&st.enrolled&&!st.paused&&!st.error;
   const result=resolve(w,s.id,{text,turnId:id,userMessageId:id,packet,continuity:packet?.delta&&h.messages.at(-1)?.meta?.continuity?.status==='verified'?'verified':'unknown',allowAgentReplacement:!packet?.delta,agentAccessConfirmed:okAccess,remoteVerifiedAt:st.last_success,remoteVerifiedRevision:st.revision,allowVerifiedAutoPointer:okAccess&&w.db.prepare('SELECT enabled FROM v10_ref_policy WHERE host=?').get(h.id)?.enabled!==0,forceLocal:!okAccess});
   // Verified lightweight packets can contain explicit pins; v10Auto alone authorizes replacement of direct history.
   if(packet?.delta&&packet.v10Auto!==true){result.body=packet.history;result.provided_reference=false;result.revision=null;result.mode='A';result.reason='verified explicit delta (no replacement)'}
-  const diag={...result,body:undefined,source:result.source||result.mode,confirmed_agent_read:false,project:s.project,branch:s.branch,t2:Date.now()};setContext(h.id,diag);return {...result,protocol:result.provided_reference&&result.protocolReady?mem.shortProtocolPrompt(id):mem.protocolPrompt(id)}
+  const diag={...result,body:undefined,source:result.source||result.mode,confirmed_agent_read:false,project:s.project,branch:s.branch,t2:Date.now()};setContext(h.id,diag);return {...result,noLegacyHandoff:!packet?.probe&&!packet?.delta,protocol:result.provided_reference&&result.protocolReady?mem.shortProtocolPrompt(id):mem.protocolPrompt(id)}
  }
- function plan(h,text,id,packet){
-  try{return planInternal(h,text,id,packet)}catch{
+ function plan(h,text,id,packet,options){
+  try{return planInternal(h,text,id,packet,options)}catch{
    // Do not block ordinary chat on an unavailable local index; retain same-session
    // original host routing, never switch to another project or retry a task.
    setContext(h.id,{mode:'D',source:'local-workspace-unavailable',reason:'workspace plan failed; original same-session context retained',confirmed_agent_read:false});
    return null
   }
  }
- function split(id,answer,turn){const w=db(),b=hostRow(w,id);if(!b||b.temporary)return {text:answer};try{return mem.splitReply(answer,turn)}catch{return {text:answer,error:'parser_failed'}}}
+ function split(id,answer,turn,options){const w=db(),b=hostRow(w,id);if(!b||b.temporary)return {text:answer};try{return mem.splitReply(answer,turn,options)}catch{return {text:answer,error:'parser_failed'}}}
  function record(h,turn,x,raw,metrics){try{const w=db(),b=hostRow(w,h);if(!b||b.temporary)return;
   let issue=x.error;
   if(x.delta&&!issue){try{const v=mem.applyDelta(w,b.sid,turn,x.delta);if(v?.error)issue=v.error}catch{issue='invalid_delta'}}

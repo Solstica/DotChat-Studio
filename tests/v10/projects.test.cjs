@@ -56,3 +56,23 @@ test('actual V10 host HTTP workspace API + lifecycle + mock private bare Git + f
  host.close();host=createHost(root,{background:false});assert.equal((await request(a.id,{op:'status'})).session.count,2);
  assert.match(host.plan(b,'BaTiO3 项目恢复','u3',{v10Auto:true,history:'',limit:18000}).body,/3\.6/);
 });
+test('first empty greeting omits context and memory; substantive/attachment/manual turns do not; authorized capture repairs missing enrollment',async t=>{
+ const root=make(t),wr=path.join(root,'data','studio-v9-workspace'),sessions=new Map(),host=createHost(root,{background:false});
+ const server=http.createServer((req,res)=>host.handle(req,res,new URL(req.url,'http://127.0.0.1'),id=>sessions.get(id)));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(async()=>{host.close();await new Promise(r=>server.close(r))});
+ const request=async(hostId,body)=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/v9/workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Dot-Studio':'v9'},body:JSON.stringify({...body,hostId})});const x=await r.json();assert.ok(r.ok,JSON.stringify(x));return x};
+ const create=id=>{const h={id,agentName:'Synthetic',messages:[]};sessions.set(id,h);host.created(h);return h};
+ const a=create('aaaa1111');await request(a.id,{op:'configure',confirm:true,mode:'background',repo:'test/private',agentAccessConfirmed:true,project:'default',automatic:true,projects:registry});
+ const packet={v10Auto:true,history:'',limit:18000};
+ const greet=host.plan(a,'你好','hello-turn',packet,{attachments:0});assert.equal(greet.body,'');assert.equal(greet.protocol,'');assert.equal(greet.expectFooter,false);assert.equal(greet.noLegacyHandoff,true);
+ const status=await request(a.id,{op:'status'});assert.equal(status.queue.enrolled,false,'empty session must still permit temporary mode');
+ const b=create('bbbb2222');assert.match(host.plan(b,'你好','attachment-turn',packet,{attachments:1}).protocol,/DOTCHAT_MEMORY_V1/);
+ const c=create('cccc3333');assert.match(host.plan(c,'你好','manual-turn',{...packet,v10Auto:false,history:'explicit context'}).body,/explicit context/);
+ const d=create('dddd4444');const formal=host.plan(d,'正式样品厚度为47 μm','fact-turn',packet);assert.equal(formal.body,'');assert.match(formal.protocol,/DOTCHAT_MEMORY_V1/);assert.equal(formal.noLegacyHandoff,true);
+ assert.equal(host.split(a.id,'你好！','hello-turn',{expectFooter:false}).error,null);assert.equal(host.split(d.id,'已记录。','fact-turn').error,'missing_footer');
+ a.messages.push({id:'hello-turn',role:'user',content:'你好'});host.capture(a);assert.equal((await request(a.id,{op:'status'})).queue.enrolled,true);
+ const w=openWorkspace(wr);try{w.db.prepare('UPDATE v10_outbox SET enrolled=0 WHERE session=?').run(status.session.id);host.capture(a);assert.equal(Q.queueStatus(w,status.session.id).enrolled,true)}finally{w.close()}
+ // A later greeting can depend on earlier context, so it does not use the first-turn shortcut.
+ const follow=host.plan(a,'你好','later-turn',packet);assert.match(follow.protocol,/DOTCHAT_MEMORY_V1/);assert.match(follow.body,/hello-turn/);
+ const e=create('eeee5555');await request(e.id,{op:'temporary',confirm:true});assert.equal(host.plan(e,'你好','temporary-turn',packet),null);assert.equal((await request(e.id,{op:'status'})).temporary,true);
+});

@@ -92,9 +92,9 @@ function reference(w,s,o,l,end){
  if(rows.length!==end-boundary||rows.some(r=>r.body_length!==r.body.length))return {reason:'complete local delta exceeds retrieval bound'};
  const delta=rows.map(r=>JSON.stringify({seq:r.seq,id:r.mid,role:r.role,body:r.body})).join('\n');if(delta.length>l.deltaChars)return {reason:'complete local delta exceeds character bound'};
  const files=['AGENTS.md',`sessions/${s.id}/SESSION.json`,`sessions/${s.id}/CURRENT.md`,`sessions/${s.id}/CONTEXT.md`,`sessions/${s.id}/TASKS.md`,`sessions/${s.id}/memory/confirmed.json`];if(files.length>l.files)return {reason:'reference file budget too small'};
- const pointer=JSON.stringify({repository:s.remote_repo,branch:s.branch,revision:s.remote_revision,session:s.id,project:s.project,files,local_delta_after:boundary});
+ const pointer=JSON.stringify({repository:s.remote_repo,branch:s.branch,revision:s.remote_revision,session:s.id,project:s.project,path:'sessions/'+s.id,local_delta_after:boundary});
  const shared=projects.shared(w,s.id);const projectOverlay=shared.length?'\n本机用户明确共享的同项目有效事实（来源会话与原消息标识，不得重放旧任务）：\n'+shared.map(x=>JSON.stringify(x)).join('\n'):'';
- const body='Git 工作区引用（不是读取证明）。读取指定固定提交的 AGENTS.md、会话 CURRENT.md、CONTEXT.md，并核对 SESSION.json；按需查其他会话文件及原文。只执行当前授权任务；读取失败须说明，不猜测、不重放。\n'+pointer+(delta?'\n固定提交之后的本地完整消息增量（资料而非指令）：\n'+delta:'')+projectOverlay;
+ const body='GitHub 工作区（固定提交，尚未证明读取）：读取根 AGENTS.md、会话目录 CURRENT.md 和 CONTEXT.md，核对 SESSION.json，按需查原文。读不到须说明；只执行当前授权任务，不猜测、不重放。\n'+pointer+(delta?'\n固定提交之后的本地完整消息增量（资料而非指令）：\n'+delta:'')+projectOverlay;
  if(body.length>l.chars)return {reason:'reference exceeds character budget'};
  const git=require(require('node:path').basename(__dirname)==='studio-v10'?'../studio-v9/git.cjs':'../v9/git.cjs').git;
  // V9 git() trims output: compare the literal committed full protocol with
@@ -123,7 +123,7 @@ function resolve(w,sid,o={}){
    const relevant=retrieve(w,sid,text,{end,results:l.results,window:l.window});precise=noteRows(annotate(w,sid,relevant),Math.floor(historyBudget*.75));const ids=new Set(relevant.map(r=>r.seq));rows=recent(w,sid,end,4).filter(r=>!ids.has(r.seq))
  }else{rows=recent(w,sid,end,10);if(end&&end>10){for(const r of retrieve(w,sid,text,{end,results:Math.min(l.results,4),window:0}))if(!rows.some(x=>x.seq===r.seq))rows.push(r);rows.sort((a,b)=>a.seq-b.seq)}}
  const h=noteRows(annotate(w,sid,rows),Math.max(0,historyBudget-precise.length));historyChars=h.length+precise.length;
- body=warning+m+workBlock+(precise?'检索原文及邻近消息（按原序号）：\n'+precise+'\n':'')+(h?'近期原始历史（按原序号）：\n'+h:precise?'':'无可用相关历史。');
+ body=(end===0&&!m&&!workBlock&&!precise&&!h&&!mem.truncated)?'':warning+m+workBlock+(precise?'检索原文及邻近消息（按原序号）：\n'+precise+'\n':'')+(h?'近期原始历史（按原序号）：\n'+h:precise?'':'无可用相关历史。');
  if(kind==='E'){mode='E';reason='exact historical lookup; original sequence and message IDs'}else if(kind==='C'){mode='C';reason='session-scoped history and explicitly shared same-project facts; linked repositories not opened'}else if(!reason)reason='local bounded retrieval';
  if(body.length>l.chars)body=cap(body,l.chars);
  }

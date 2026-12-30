@@ -77,7 +77,7 @@ function outsideFences(lines){
  }
  return outside
 }
-function splitReply(text,turn){
+function splitReply(text,turn,{expectFooter=true}={}){
  const [start,end]=tags(turn);
  if(typeof text!=='string')throw Error('Invalid reply');
  const lines=text.split(/\r?\n/),outside=outsideFences(lines),kept=[],raws=[],deltas=[];let error=null;
@@ -95,7 +95,7 @@ function splitReply(text,turn){
   else if(!error)try{deltas.push(validateDelta(JSON.parse(raw),turn))}catch{error='invalid_delta'}
   i=j;
  }
- if(!raws.length&&!error)return {text,delta:null,error:'missing_footer',raw:null};
+ if(!raws.length&&!error)return {text,delta:null,error:expectFooter?'missing_footer':null,raw:null};
  const visible=kept.join('\n').trimEnd();
  if(error)return {text:visible||text,delta:null,error,raw:raws.join('\n').slice(0,MAX_BYTES)};
  if(!visible.trim())return {text,delta:null,error:'empty_answer',raw:null};
