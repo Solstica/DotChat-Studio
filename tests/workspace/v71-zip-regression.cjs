@@ -25,8 +25,9 @@ test('actual patched local session + bridge routes; mock only the upstream trans
  if(fs.existsSync(path.join(host,'v7-routes.cjs')))files.push('v7-routes.cjs','v7-git.cjs','v7-files.cjs','v7-worker.cjs')
  if(fs.existsSync(path.join(host,'v71-shell.cjs')))files.push('v71-shell.cjs')
  const hasV9=fs.existsSync(path.join(host,'studio-v9/host.cjs'));if(hasV9)files.push('studio-v9/git.cjs','studio-v9/workspace.cjs','studio-v9/host.cjs')
+ const hasV10=fs.existsSync(path.join(host,'studio-v10/host.cjs'));if(hasV10)files.push(...['host','runtime','resolver','queue','worker','memory','projects'].map(n=>'studio-v10/'+n+'.cjs'));
  for(const f of files){fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});fs.copyFileSync(path.join(host,f),path.join(dir,f))}
- let mode='ok',routeMode='spawn',clock=0,last=null
+ let mode='ok',routeMode='spawn',clock=0,last=null,memoryFixture=null
  const routingActive=fs.existsSync(path.join(host,'route-state.cjs'))
  const calls=[],uploads=[],messages=[]
  const fake=async(input,init)=>{
@@ -48,13 +49,17 @@ test('actual patched local session + bridge routes; mock only the upstream trans
    const seed=/SUBAGENT_START_([a-f0-9]+)/.exec(last.content.text)[1],key=/ROUTE_([a-f0-9]{16})/.exec(last.content.text)[1]
    const names=[...last.content.text.matchAll(/代理 ([1-4])：首选 (s_[a-z0-9_]+)；备用 (s_[a-z0-9_]+)/g)];
    let lines;
+   const turn=/\[\[DOTCHAT_MEMORY_V1:([a-zA-Z0-9_-]+)\]\]/.exec(last.content.text)?.[1];
+   const footer=turn&&memoryFixture?['[[DOTCHAT_MEMORY_V1:'+turn+']]',
+     JSON.stringify({schema_version:1,turn_id:turn,memory_delta:memoryFixture(turn),task_delta:[],decisions:[],open_questions:[],artifacts:[]}),
+     '[[/DOTCHAT_MEMORY_V1:'+turn+']]']:[];
    if(names.length){
     lines=names.flatMap((m,n)=>{
      const action=routeMode==='partial'?(n===0?'recovered':'blocked'):routeMode;
      const name=action==='recovered'?m[3]:action==='spawn'||action==='reuse'?m[2]:'-';
-     return ['ROUTE_'+key+' '+m[1]+' '+action+' '+name,...(['recovered','spawn','reuse'].includes(action)?['OK','MEM_'+key,'ok','DONE_'+key]:['routing failed'])];
+     return ['ROUTE_'+key+' '+m[1]+' '+action+' '+name,...(['recovered','spawn','reuse'].includes(action)?['OK',...footer,'MEM_'+key,'ok','DONE_'+key]:['routing failed'])];
     });
-   }else lines=['ROUTE_'+key+' 1 spawn','OK','MEM_'+key,'ok','DONE_'+key];
+   }else lines=['ROUTE_'+key+' 1 spawn','OK',...footer,'MEM_'+key,'ok','DONE_'+key];
    return json({items:[{id:'sent'},{account_user_id:'calpico-member-test',content:{text:['SUBAGENT_START_'+seed,...lines,'SUBAGENT_END_'+seed].join('\n')}}]})
   }
   throw Error('unplanned mock request')
@@ -193,6 +198,60 @@ test('actual patched local session + bridge routes; mock only the upstream trans
   n=calls.length;await send(a,[],'v9fallback1','LOCAL_FALLBACK',202,as.messages.length);as=await result(a);
   assert.match(messages.at(-1).text,/ALPHA_NEW_CONTEXT/);assert.doesNotMatch(messages.at(-1).text,/Git 工作空间引用/);assert.deepEqual(calls.slice(n),['prepare','send','read']);
   assert.equal((await ws(a,{op:'status'})).context.source,'legacy-local-history');
+ });
+
+ if(hasV10)await t.test('V10 actual installed host: auto project, same-turn correction, checkpoint, temporary and safe recovery',async()=>{
+  mode='ok';routeMode='spawn';
+  const a=await create(),ws=async(hostId,body)=>{const r=await fetch(base+'v9/workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Dot-Studio':'v9'},body:JSON.stringify({...body,hostId})});const j=await r.json();assert.ok(r.ok,JSON.stringify(j));return j};
+  await ws(a,{op:'configure',confirm:true,mode:'local',project:'default',automatic:true,projects:[{project:'materials',aliases:['BaTiO3']},{project:'course',aliases:['材料制备原理']}]});
+  const b=await create();assert.match((await ws(a,{op:'status'})).session.project,/^isolated-/);
+  assert.notEqual((await ws(b,{op:'status'})).session.branch,(await ws(a,{op:'status'})).session.branch);
+  const fact=(turn,value,evidence,extra={})=>({operation:'add',scope:'session',type:'parameter',key:'interface',value,unit:'μm',source_role:'user',source_message:turn,confidence:'explicit',evidence,...extra});
+  memoryFixture=turn=>[fact(turn,2.7,'界面厚度 2.7 μm')];
+  let n=calls.length;await send(a,[],'v10turn01','BaTiO3 界面厚度 2.7 μm');let as=await result(a);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);assert.equal(as.messages.at(-1).content,'OK');
+  let st=await ws(a,{op:'status'});assert.equal(st.session.project,'materials');assert.equal(st.session.count,2);assert.equal(st.memories[0].value,2.7);assert.equal(st.memories[0].status,'active');
+  const old=st.memories[0].id;memoryFixture=turn=>[fact(turn,3.6,'界面厚度修正为 3.6 μm',{operation:'supersede',supersedes:old})];
+  routeMode='reuse';n=calls.length;await send(a,[],'v10turn02','界面厚度修正为 3.6 μm',202,as.messages.length);as=await result(a);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);st=await ws(a,{op:'status'});assert.equal(st.memories.find(x=>x.id===old).status,'superseded');assert.equal(st.memories.find(x=>x.status==='active').value,3.6);
+  memoryFixture=turn=>[fact(turn,8.4,'暂时假设界面厚度为 8.4 μm')];await send(a,[],'v10turn03','暂时假设界面厚度为 8.4 μm',202,as.messages.length);as=await result(a);
+  st=await ws(a,{op:'status'});assert.equal(st.memories.find(x=>x.status==='active').value,3.6);assert.equal(st.memories.find(x=>x.value===8.4).status,'candidate');
+  assert.equal(st.context.confirmed_agent_read,false);assert.ok(st.context.stats.actual_total_chars>0);
+  await ws(a,{op:'checkpoint',confirm:true});for(let i=0;i<100;i++){st=await ws(a,{op:'status'});if(st.session.pending===0)break;await delay(100)}assert.equal(st.session.pending,0);
+  const {git}=require(path.join(dir,'studio-v9/git.cjs'));const tree=path.join(dir,'data','studio-v9-workspace','trees',st.session.id);
+  assert.match(git(['-C',tree,'show','HEAD:sessions/'+st.session.id+'/CURRENT.md']),/3\.6/);
+  const context=git(['-C',tree,'show','HEAD:sessions/'+st.session.id+'/CONTEXT.md']);assert.match(context,/3\.6/);assert.match(context,new RegExp(old));assert.doesNotMatch(context,/8\.4/);
+  routeMode='spawn';memoryFixture=turn=>[fact(turn,7.2,'界面厚度 7.2 μm')];await send(b,[],'v10other1','材料制备原理 界面厚度 7.2 μm');await result(b);assert.equal((await ws(b,{op:'status'})).session.project,'course');assert.doesNotMatch(messages.at(-1).text,/3\.6/);
+  // Existing Fork graph is scoped by server-side chat binding, not a browser supplied path/ref.
+  const bState=await ws(b,{op:'status'});await ws(b,{op:'checkpoint',confirm:true});
+  for(let i=0;i<100;i++){if((await ws(b,{op:'status'})).session.pending===0)break;await delay(100)}
+  const ga=await ws(a,{op:'git-view',gitOp:{op:'history'}}),gb=await ws(b,{op:'git-view',gitOp:{op:'history'}});
+  assert.equal(ga.branch,st.session.branch);assert.equal(gb.branch,bState.session.branch);assert.notEqual(ga.head,gb.head);assert.ok(!ga.rows.some(x=>x.id===gb.head));
+  const files=await ws(a,{op:'git-view',gitOp:{op:'tree',commit:ga.head,dir:'sessions'}});assert.deepEqual(files.entries.map(x=>x.name),[st.session.id]);
+  const snap=await ws(a,{op:'git-view',gitOp:{op:'preview',commit:ga.head,file:'sessions/'+st.session.id+'/CONTEXT.md'}});assert.match(snap.text,/3\.6/);
+  await assert.rejects(ws(a,{op:'git-view',gitOp:{op:'history',ref:gb.head}}),/不属于当前会话/);
+  await assert.rejects(ws(a,{op:'git-view',gitOp:{op:'commit',file:'x'}}),/只读/);
+  const temporary=await create();await ws(temporary,{op:'temporary',confirm:true});memoryFixture=()=>[];await send(temporary,[],'v10temp01','临时会话');await result(temporary);assert.equal((await ws(temporary,{op:'status'})).temporary,true);assert.doesNotMatch(messages.at(-1).text,/DOTCHAT_MEMORY_V1/);await assert.rejects(ws(temporary,{op:'git-view',gitOp:{op:'history'}}),/临时对话/);
+  // Manual sync policy prevents the production worker calling any network adapter.
+  // The test performs the real Git push into an isolated bare Git repository,
+  // then injects the exact verified adapter proof for this fixture only.
+  await ws(a,{op:'configure',confirm:true,mode:'manual',repo:'Example/Private',project:'default',automatic:true,agentAccessConfirmed:true,projects:[{project:'materials',aliases:['BaTiO3']}]});
+  const c=await create();memoryFixture=turn=>[fact(turn,3.6,'界面厚度 3.6 μm')];routeMode='spawn';
+  await send(c,[],'v10ref001','BaTiO3 SYNTHETIC_PRIVATE_RAW_PHRASE 界面厚度 3.6 μm');let cs=await result(c);
+  let cx;await ws(c,{op:'checkpoint',confirm:true});for(let i=0;i<100;i++){cx=await ws(c,{op:'status'});if(cx.session.pending===0&&cx.queue.state==='CHECKPOINTED')break;await delay(100)}assert.equal(cx.session.pending,0);assert.equal(cx.queue.state,'CHECKPOINTED');
+  const {openWorkspace}=require(path.join(dir,'studio-v10/runtime.cjs')),w=openWorkspace(path.join(dir,'data','studio-v9-workspace')),fakeRemote=path.join(dir,'v10-private-fixture.git');
+  git(['init','--bare',fakeRemote]);let pinned;
+  try{
+    const adapter={verify:name=>({name,visibility:'PRIVATE'}),head:(_name,branch)=>git(['--git-dir='+fakeRemote,'rev-parse','refs/heads/'+branch],{allowFailure:true}),push:(_name,branch,rev,bare)=>git(['--git-dir='+bare,'push',fakeRemote,rev+':refs/heads/'+branch])};
+    const synced=w.sync(cx.session.id,'Example/Private',{confirm:true,adapter});pinned=synced.remote_revision;
+    w.db.prepare("UPDATE v10_outbox SET last_success=?,revision=?,state='SYNCED',due_ms=NULL WHERE session=?").run(Date.now(),pinned,cx.session.id);
+    const recovered=JSON.parse(git(['--git-dir='+fakeRemote,'show',pinned+':sessions/'+cx.session.id+'/memory/confirmed.json']));assert.equal(recovered[0].v10.value,3.6);assert.match(git(['--git-dir='+fakeRemote,'show',pinned+':AGENTS.md']),/DOTCHAT_MEMORY_V1 stable schema 1/);
+  }finally{w.close()}
+  memoryFixture=()=>[];routeMode='recovered';n=calls.length;await send(c,[],'v10ref002','继续该实验',202,cs.messages.length);cs=await result(c);
+  assert.deepEqual(calls.slice(n),['prepare','send','read']);assert.match(messages.at(-1).text,/Git 工作区引用/);assert.match(messages.at(-1).text,new RegExp(pinned));assert.doesNotMatch(messages.at(-1).text,/SYNTHETIC_PRIVATE_RAW_PHRASE|更新后的累计交接摘要|schema_version.*memory_delta/);assert.match(messages.at(-1).text,/stable schema 1/);assert.match(messages.at(-1).text,/CURRENT\.md、CONTEXT\.md/);
+  const pointerState=await ws(c,{op:'status'});assert.equal(pointerState.context.mode,'B');assert.equal(pointerState.context.protocolReady,true);assert.equal(pointerState.context.confirmed_agent_read,false);
+  console.log('V10 mock bridge actual envelope characters:',pointerState.context.stats.actual_total_chars,'; local context characters:',pointerState.context.stats.context_chars);
+  memoryFixture=null;routeMode='reuse';
  });
 
 })

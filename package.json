@@ -1,11 +1,12 @@
 {
   "name": "dotchat-studio",
-  "version": "9.0.0-alpha.1",
+  "version": "10.0.0-alpha.2",
   "private": true,
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "test": "node test.cjs && node route-test.cjs && node --test tests/workspace/v7-git-test.cjs tests/workspace/v7-files-test.cjs tests/workspace/v7-progress-test.cjs tests/workspace/v71-git-ui-test.cjs tests/workspace/v71-shell-backend-test.cjs tests/workspace/v71-shell-test.cjs tests/workspace/v71-windows-smoke.cjs tests/v9/workspace.test.cjs"
+    "test": "node test.cjs && node route-test.cjs && node --test tests/workspace/v7-git-test.cjs tests/workspace/v7-files-test.cjs tests/workspace/v7-progress-test.cjs tests/workspace/v71-git-ui-test.cjs tests/workspace/v71-shell-backend-test.cjs tests/workspace/v71-shell-test.cjs tests/workspace/v71-windows-smoke.cjs tests/v9/workspace.test.cjs && node --test tests/v10/*.test.cjs",
+    "bench:v10": "node scripts/bench-v10.cjs"
   }
 }

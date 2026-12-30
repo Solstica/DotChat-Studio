@@ -54,3 +54,14 @@
 !CAPABILITY-REPORT.md
 !TEST-REPORT.md
 !SECURITY.md
+
+!src/v10/
+!src/v10/*.cjs
+!src/v10/*.js
+!tests/v10/
+!tests/v10/*.cjs
+!scripts/bench-v10.cjs
+!CURRENT.md
+!DECISIONS.md
+!PERFORMANCE-REPORT.md
+!CONTEXT-PROTOCOL.md

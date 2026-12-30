@@ -1,7 +1,9 @@
-# 架构
-- 原客户端负责已有对话、Dot 通信及真实路由关联。新增 workspace 本地保存，与原会话并行，不替换原记录。
-- src/workspace：唯一维护的 V7.1 Git/Shell/进度等资产；src/host 负责 V7.1 稳定层安装/校验。
-- src/v9：Git & SQLite 工作区、任务日志、host adapter、UI、单独可逆安装层与 CLI。
-- 本地工作区默认 data/studio-v9-workspace：repo.git（bare）、trees/<session>（独立 worktree）、workspace.sqlite（消息/事件、FTS、绑定/记忆/任务资源），不存在时不初始化。main 为无用户数据的模板；chat/<稳定随机 ID> 独立分支。分叉复制所选历史快照至新分支，不含其他会话。
-- 会话目录包含 SESSION.json，CURRENT/CONTEXT/TASKS.md，tasks.json，memory，resources，progress，conversations 分块及校验索引。remote revision 同步前必须核验可见性，实际上传要用户明确命令。
-- 逻辑 agent ID 与 Dot 实例名分离。原 route-state.cjs 保证当轮标记、错误未知不重派；V9 task 记录只是本地诊断。workspace 引用可选，短引用包含 repo、branch、revision、session、task id；当前输入和附件要求依原协议。绝不把引用称为实际读取。
+# V10 架构
+原宿主及桥接保留聊天、鉴权和路由；src/workspace 保留唯一 V7.1 工作区实现，src/v9 处理 Git、SQLite、遗留宿主；src/v10 是可逆升级层。
+- runtime: SQLite WAL 加法迁移；专属 chat/<id> 分支和 worktree；CURRENT/CONTEXT/TASKS、来源记忆、原始消息分块；只暂存允许的投影路径。
+- host/patch: 新会话绑定、保存原宿主记录后捕获、在原回复内解析同轮增量，不额外发摘要请求；保留未知任务状态。索引降级不阻塞正常原会话。
+- projects: 用户登记的项目 ID 与别名，首条人类消息唯一命中或首轮手选才固定；未命中/歧义独立分支。共享 ledger 只纳入用户审阅并显式授权、来源原文支持的 project fact。授权域为本地或相同私库配置。其它会话仅接受该事实及来源引文/ID，不读共享者完整历史。冲突隐藏跨会话候选。共享 ledger 留在本机 SQLite，通过有界上下文覆盖提供给远端代理，不声称支持多设备恢复。
+- memory: 候选与有效、旧版本及原始出处区分；会话事实、项目事实、个人候选和工作状态不混淆。
+- resolver: A–E 本地上下文决策，精确校验缓存远端 SHA、祖先及完整增量，证据不足走有界本地。无额外网络调用。
+- queue/worker: 事件持久化、合并检查点、明确授权同步范围、后台 Git worker、退避/重启保护；Git 私库即时可见性、祖先扫描和非快进禁止。
+- install: 确定已知宿主哈希，原子写单文件及日志，可逆旧版更新；SQLite VACUUM INTO 本机备份；回滚不回写数据库。
