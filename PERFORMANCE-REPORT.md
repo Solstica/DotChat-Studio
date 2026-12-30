@@ -41,3 +41,13 @@ Search budgets (default): context 12,000 chars, history 5,200, memory 3,600, com
 - PASS: `node --test tests/v10/resolver.test.cjs` (7/7); Chinese + numeric retrieval, source/neighbor IDs, same-term project isolation, same-agent gate, new automatic pointer authorization and exact queue-proof nonce/SHA, stale/offline/unverified/dirty-memory fallback, 1,000-message budget, injection-resistant SQL filter, mock new agent recovering an actual local pinned Git revision containing a 2.7 → 3.6 μm explicit correction and original source message.
 - PASS: synthetic 10/100/1,000/10,000-message benchmark above, no full-history context for the latter.
 - NOT_TESTED here: real Dot latency T4–T7, remote first activity, Windows process memory, renderer/page-open timing T9, actual user machine, private real GitHub branch, cold clone/recovery over network, linked-repository content indexing and cross-session project sharing. T0–T11 end-to-end and full-envelope lengths must use host/bridge diagnostics and real entry tests, not fabricated values.
+
+## Alpha.2 rerun (Linux, synthetic, actual temporary Git/SQLite)
+| Messages | FTS median ms | Resolver median ms | Checkpoint ms | Full history chars | C retrieved chars | B reference chars |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 1.32 | 5.49 | 58.60 | 2,336 | 2,214 | 601 |
+| 100 | 2.44 | 3.87 | 53.39 | 24,791 | 2,226 | 603 |
+| 1,000 | 4.92 | 12.41 | 91.53 | 250,241 | 2,238 | 605 |
+| 10,000 | 37.87 | 67.96 | 808.79 | 2,513,741 | 2,250 | 607 |
+
+A tested actual patched host/bridge request (mock remote with actual Git adapter fixture) emitted 2,906 total UTF-16 characters, including context 595 characters, routing/return/bridge wrappers. This is a measured example, not a live provider round-trip or the 10,000-message full transmission. 10,000-message B + one raw delta = 728 context chars. C now may also include explicitly approved same-project facts under the same bound; cross-session raw history remains unavailable. End-to-end real provider, Windows and browser timings are NOT_TESTED.

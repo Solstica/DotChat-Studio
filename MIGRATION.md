@@ -1,4 +1,3 @@
-# 迁移
-支持已安装 PR #2、V7、V7.1：studio.cjs doctor/ install / verify。若尚未升级 PR#1/#2，先按 docs/LEGACY-V6.md 同步必要兼容修复。旧 MMP/V5/V6 手工取得本人已有本地安装器；完整上游不公开复制。
-现有 V7.1.1 只需新 V9 层；rollback 仅还原 V9 代码和新增资产，保留所有新增 SQLite/Git 工作区、原会话/附件及原版本备份。rollback-stable 可再撤销合并层。源文件漂移、未知底版或链接路径均停止。
-不默认导入旧会话。绑定时记录 start_after，未来消息追加到 SQLite，旧消息仍由原客户端管理；不把历史或附件批量上传。
+# V10 迁移与回滚
+兼容已装 PR2、V7、V7.1、V9，以及整洁 V10 alpha.1。停止宿主/桥接后执行 doctor/update/verify。完整旧 V10 日志可核对所有旧文件的原始或安装后哈希；先还原至 V9 再应用当前层。漂移拒绝；失败保留原始数据，明确 rollback 后再检查。
+安装前通过 VACUUM INTO 对现有 workspace.sqlite 生成仅本机的一致性备份；新表加法迁移，回滚恢复应用文件、不覆盖现在的数据。旧 V9 已绑定对话可以通过界面显式采用 V10 本地捕获，不自动上传历史。原未绑定旧聊天只收录此后消息；不会静默搬迁附件。已测试 Linux 临时宿主的 CRLF、Unicode 路径、SQLite/附件/索引/分支/回滚，实际 Windows 尚未验。

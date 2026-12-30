@@ -1,20 +1,31 @@
-# V9.0.0-alpha.1 test report
-Environment: Linux cloud isolated temporary checkout, Node 24.24.0, Git 2.56.1. Real public upstream v1.0.0 4837163, reconstructed MMP→V5→V6→PR1→PR2→V7→V7.1. No real Dot account or confidential workspace chats were used.
+# V10 Alpha.2 actual test report
+Environment Linux x64, Node 24.24.0, Git 2.56.1; public upstream 4837163, authorized older local installers and existing PR2 patches reconstruct temporary compatible host. No account data, private workspace, live Dot call, or private GitHub push.
 
-| Suite | Status |
+| Suite | Actual result |
 |---|---|
-| Original Git snapshot/index/review/diff/metrics | PASS |
-| Route strategy | 6 PASS |
-| V7.1 workspace/Shell mock/Git tests | 29 PASS, 1 Windows SKIP |
-| V9 workspace tests | 12 PASS |
-| Real installed local HTTP | 6 PASS (5 children + parent) |
-| Real host and bridge with mock outbound Dot | 12 PASS (including V9 binding, branch isolation, short reference, fallback and unchanged remote request count) |
-| Unified V9 doctor/install/verify, rollback to stable, combined PR2→V9 | PASS on temporary host |
-| Pristine private template adoption | PASS using real temporary bare Git |
-| Fresh agent restore from pinned revision | PASS with independently instantiated simulation reading temporary bare remote: corrected memory, correct session, prior records, no unrelated session, new result saved |
-| Actual GitHub connector | VERIFIED private repo visibility, template-only initializer, isolated fictitious test commit, exact SHA/branch readback and another agent independent readback; main absence check |
-| Actual Node/gh PRIVATE sync | REQUIRES_AUTHORIZATION (cloud gh CLI read-only visibility query reported login required; connector ability ≠ Node ability) |
-| Chromium optional UI test | FAIL (environment: configured chromium executable missing; actual HTTP/UI source routes passed). No new browser screenshot claimed |
-| Windows PowerShell 5.1 / real Dot account | SKIP / NOT_TESTED |
+| Original snapshots / Git index / diff / metrics | PASS |
+| Route | 6 PASS |
+| V7.1 + V9 workspace / shell simulation / Git | 41 PASS, 1 Windows SKIPPED |
+| V10 modules including project registry, memory, queue, resolver, simulated DOM and migration | 38 PASS with V10_TEST_HOST |
+| actual installed host HTTP | 6 PASS |
+| actual installed host + bridge (only remote transport mocked, includes V10 recovery & ZIP) | 13 PASS |
+| Alpha.1 → Alpha.2 update and verify | PASS on separate temporary host |
+| Real private adapter using temporary bare Git; exact branch/SHA readback | PASS (local fixture, NOT actual GitHub) |
 
-Private fixture details stay in the private workspace and private user report, not this public repository. Current progress is P0 alpha; test scopes do not imply all P1/P2 functionality.
+## Acceptance 01–12
+| # | Scope | Result |
+|---|---|---|
+| 01 | auto branch, first turn project binding, user/assistant SQLite, checkpoint, sync | PASS installed host + temporary Git adapter |
+| 02 | 2.7 → 3.6 μm correction, effective CURRENT/CONTEXT, superseded original | PASS |
+| 03 | same-name facts separate; explicit same-project sharing and authorization-domain isolation | PASS |
+| 04 | 8.4 μm assumption candidate; temporary chat excluded | PASS |
+| 05 | new-agent pin, readback exact Git object, no raw history in bridge | PASS mock/new host; real Dot NOT_TESTED |
+| 06 | original message ID/sequence, exact history and correction source | PASS |
+| 07 | 1,000/10,000 synthetic messages and bounded context | PASS, PERFORMANCE-REPORT |
+| 08 | malformed/missing/duplicate/large/disagreeing deltas, visible answer | PASS |
+| 09 | 429/cooldown, auth/offline failure, retry budget, crash/restart, unknown task | PASS simulations |
+| 10 | private visibility/remote binding/conflict and reachable history audit | PASS simulations |
+| 11 | V9 and previous alpha upgrade, CRLF and original data/attachment/index/branch rollback | PASS temporary Linux host |
+| 12 | Git DAG/Diff, ZIP, images, Markdown export, original routes, workspace, shell lifecycle | PASS scoped automated assertions; actual Windows PowerShell SKIPPED; full real Chromium, PDF/KaTeX render and manual study workflow NOT_TESTED |
+
+No failures in listed completed suites. Before this revision, base alpha.1 was also run (34 PASS, migration skipped without fixture). Do not interpret partial verification of #12 or mock remote of #05 as live certification. Actual Windows 11, real private GitHub and new Dot end-to-end NOT_TESTED. No screenshot or E2E real provider latency claims.

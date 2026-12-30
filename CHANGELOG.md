@@ -9,3 +9,10 @@
 - Private-only manually confirmed sync with historical secret scan, no force, remote SHA readback.
 - Opt-in short Git reference with conservative fallback and existing routing. No extra remote Dot calls.
 - Unified reversible V9 install and workspace CLI; local/workspace status in single existing desk.
+
+## 10.0.0-alpha.2
+- 安全首轮项目自动归属与人工首轮选择；未知/歧义隔离。
+- 清晰授权的同项目/同同步域事实共享、来源及冲突保护。
+- V9 已绑定会话显式采用、既有 V10 可逆更新、Git 祖先固定 SHA + 纯消息增量。
+- 实际宿主 HTTP/桥接测试、模拟私库真实临时 Git 推送读回、迁移及合成大历史。
+- 未认证真实 Windows、GitHub 私库及真实 Dot；保留草稿 PR。

@@ -1,4 +1,4 @@
-# 记忆结构
-L0 workspace main 的 MEMORY.md/profile（模板，未自动推断）；L1 project 的 PROJECT.md（当前最小占位，未实现双向项目管理）；L2 session CONTEXT.md 和 memory；L3 CURRENT/TASKS/任务状态；L4 SQLite 原始可见消息和 Git conversations chunks。每会话独立。
-每条记忆 id、kind、body、source_type、source_turn、source_commit、status、supersedes、created。用户/验证事实方可确认为长期记忆；模型推断/假设仅候选。用户确认纠正将旧记忆标 inactive，历史仍留。默认记忆查询只含 confirmed；历史可查。
-目前该记忆 API 在源码模块中可用，完整 UI 审核、跨项目记忆候选策略仍待实现；未自动把助手总结当成用户事实。附件不自动同步二进制。
+# V10 分层记忆
+L0 个人 profile 候选，默认不自动跨会话使用；L1 用户明确共享且来源支持的项目事实；L2 有效会话记忆和历史；L3 本地任务日志与单独标识的代理报告；L4 SQLite 原文、Git 按会话分块及索引。L0 全局管理及多设备同步尚未实现。
+同轮机器 footer 包含 schema_version/turn_id、memory_delta、task_delta、decisions、open_questions、artifacts；大小、字段、来源消息、证据、身份和重复校验。不得把模型推断、临时假设、无依据条目自动升级为正式事实。active→superseded 保留来源和旧值；候选与原始历史仍可回查。
+项目级事实先人工确认，再明确点击共享；只接受当前用户原文可验证的事实且保留 source_session/message_id/seq/evidence。同项目且相同披露域才可检索；默认/未分类会话不共享；授权域变化不复用旧授权；冲突组不被自动继承。停用来源即停止共享。跨项目/跨会话原始消息始终隔离。项目共享 ledger 是本机专用，不混入其它会话的远端 Git 历史。

@@ -1,65 +1,40 @@
-# DotChat Studio · V9.0 P0 alpha
-非官方本地工作区扩展。上游 [yunwuee/Dot-super](https://github.com/yunwuee/Dot-super) v1.0.0；不属于 OpenAI、Fork 或上游官方发行。上游没有完整项目许可证；这里仅维护新增的扩展源码、有限的适配锚点和测试，不分发完整上游程序。输入框样式原参考 DeepSeek chat-demo，见上游 DeepSeek-LICENSE；该许可不延伸至全部客户端。
+# DotChat Studio · V10 Autonomous Memory & Workspace
+**10.0.0-alpha.2（离线验收版）**。在 V9 P0 工作区及 V7.1.1 稳定扩展上升级。已复建独立宿主，通过本地端到端和模拟 Dot 回归；未在用户真实 Windows、真实 GitHub 私库或真实 Dot 账号上完成端到端验收，不标为正式稳定版。
 
-## 当前版本
-V9.0 P0 alpha 在已合并 V7.1.1 基线上增加独立 Git 会话工作区、SQLite 消息/事件、来源记忆、会话分叉、手动私库同步及条件性的短引用派发（默认关闭）。已通过实际本地客户端和模拟远端验收。私人测试仓库已核验 PRIVATE 并发布纯模板；真实客户端通过 gh 同步与真实远端 agent 自行读取尚未验证；未实现项目/全局记忆完整管理界面，不等于全部需求完工。
+非官方本地扩展，原客户端来自 [yunwuee/Dot-super](https://github.com/yunwuee/Dot-super) v1.0.0。输入框原参考 DeepSeek chat-demo（上游 DeepSeek-LICENSE）。未发现覆盖整个上游的明确许可证，本仓库及 ZIP 仅分发新增扩展源码和适配锚点，不提供完整原版、旧私有安装器或账户资料。
 
-V7.1.1 将 V7 和 V7.1 统一到唯一维护的扩展资源。原 V6 Git 索引、复习、ZIP 附件、安全代理接续保留；新工作区支持真实本地 Git DAG、提交详细信息、文件树、Diff、浅克隆增量历史、默认关闭的 Windows PowerShell，及实际本地活动。
+## 更新：Windows + Node 24 + Git
 
-### 更新（Windows，Node 24，Git）
-关闭客户端后，在**现有客户端目录**操作，命令中的扩展目录可按实情替换。
-```powershell
-node D:\DotChat-Studio\studio.cjs doctor .
-node D:\DotChat-Studio\studio.cjs install .
-node D:\DotChat-Studio\studio.cjs verify .
-```
-支持已装 PR #2 的 V6、V7；现有 V7.1 会验证并保持原状。若 V6 尚未装 PR #1/#2，两项旧兼容工具仍保留，见 [旧版升级说明](docs/LEGACY-V6.md)。原版及更老 MMP/V5/V6 的安装器未公开复制（许可未确认），先在本地使用你已获授权的旧安装器。不要把开发仓库放进运行目录。确认后重启原服务。
-
-V9 层撤销命令（保留 V7.1.1、所有本地工作区/SQLite/会话）：
-```powershell
-node D:\DotChat-Studio\studio.cjs rollback .
-```
-先还原 V9 层；如需撤销合并层再运行 `node studio.cjs rollback-stable <host>`；现有旧版 V7.1 须用当初的安装器撤销。源文件有手动修改时拒绝写入，不删除会话、附件、索引或 Git 仓库。
-
-## V9 使用（本地优先）
-1. 现有聊天右上角工作区 → 对话 → V9 Git 工作空间 → 绑定此对话。明确同意后仅捕获**此后**普通用户/助手消息；旧对话和附件二进制不搬运。默认原安全接续、无额外远端请求。
-2. 点击本地检查点，将 SQLite 已保存消息写入该会话独立 Git worktree/分支，仍不推送。刷新状态查看分支、检查点、同步状态及上下文来源。
-3. 使用命令行检查该工作区：
-
-```powershell
-node D:\DotChat-Studio\studio.cjs workspace list D:\Dot-super\data\studio-v9-workspace
-node D:\DotChat-Studio\studio.cjs workspace status D:\Dot-super\data\studio-v9-workspace <session-id>
-node D:\DotChat-Studio\studio.cjs workspace checkpoint D:\Dot-super\data\studio-v9-workspace <session-id>
+保留现有客户端。**先关闭正在运行的宿主和桥接**，在 Fork/Git Bash 中进入公开扩展目录：
+```bash
+git fetch origin
+git switch feature/v10-autonomous-memory
+git pull --ff-only
+node studio.cjs doctor "/c/Users/admin/Dot-super"
+node studio.cjs update "/c/Users/admin/Dot-super"
+node studio.cjs verify "/c/Users/admin/Dot-super"
 ```
 
-4. 只有自行确认想同步这一会话到自己的私库时，才在已授权 GitHub CLI 环境运行：
+若本地尚不存在分支，用 `git switch --track origin/feature/v10-autonomous-memory`。如果扩展尚未克隆：
+`git clone -b feature/v10-autonomous-memory https://github.com/Solstica/DotChat-Studio.git`。
+目录按机器实际情况替换，不要把开发仓库放入运行目录。支持已装 PR2、V7、V7.1、V9 和 V10 alpha.1 的已知完整宿主。未知版本/源文件漂移停止；原版须使用本人已有旧安装器，参见 [旧版安装](docs/LEGACY-V6.md)。
 
-```powershell
-# 若尚未创建自己的私人工作空间，可明确执行 gh repo create OWNER/PRIVATE-REPO --private
-# 在任何对话绑定前，可先初始化并采用已核验的同模板私库 main
-node D:\DotChat-Studio\studio.cjs workspace init D:\Dot-super\data\studio-v9-workspace
-node D:\DotChat-Studio\studio.cjs workspace adopt-private D:\Dot-super\data\studio-v9-workspace OWNER/PRIVATE-REPO --confirm-private-sync
-node D:\DotChat-Studio\studio.cjs workspace sync D:\Dot-super\data\studio-v9-workspace <session-id> OWNER/PRIVATE-REPO --confirm-private-sync
+`doctor` 返回 `ready` 或 `v10-upgrade-required` 意味着可以按说明升级；`verify` 完成后应是 `v10-installed`。升级前已有工作区数据库会本机一致性备份；回滚只还原应用文件，不覆盖或删除当前聊天、SQLite、附件、索引和 Git 分支。
+```bash
+node studio.cjs rollback "/c/Users/admin/Dot-super"
 ```
+这是恢复 V9 层；需要继续还原时明确执行 `rollback-v9`、`rollback-stable`。停止所有服务后操作。
 
-客户端须通过 `gh repo view` 实时核验 PRIVATE，扫描全部可达 Git 历史、拒绝非快进/不确定状态、确认远端 revision。该验证不读取认证文件或显示密码；不自动调用推送。
-5. **先在真实远端代理用虚构资料验证它可读取指定私库、分支和提交，才启用引用模式：**
+## 日常使用
+1. 用原来的方式启动客户端。右侧工作区 → 对话 → V10 设置；第一次选择**仅本地**或自己的已授权 PRIVATE 仓库。默认本地。只有授权后台同步后，新收录会话才同步；旧会话须单独同意。真实私库同步须本机 Git/gh 登陆有权访问。
+2. 自动识别模式下登记你常用的项目（每行 `项目ID: 别名1, 别名2`，如 `materials: BaTiO3, 铁电储能`）。空对话立即建立独立分支；第一条人类消息唯一命中别名时固定项目。没命中/多项目冲突时独立隔离，也可发送前选登记好的项目。不会拿助手文本或附件重新绑定。
+3. 正常聊天即可。可见问答存 SQLite；后台合并检查点、根据设定同步。右侧看实际队列与 Git 提交。开新临时会话可在发送前选“设为临时对话”，不进入长期记忆。
+4. 记忆显示当前值、旧值、待确认候选及来源；例如 2.7 → 3.6 μm，只有明确且来源匹配的纠正能自动替代。临时假设不自动入正式记忆。项目范围候选须先确认再点“共享到本项目”，且原文支持；只分享该事实、来源标识和引文，不分享其他聊天。不同项目/不同私库授权范围隔离，冲突不自动选赢家。
+5. 代理恢复：仅当真实验证其私库读取能力且最新证明有效，才使用精确 Git 提交和完整小增量；否则本地有界检索，界面不把发送引用说成已读取。不另起摘要代理、不重派未知任务。跨会话共享事实由本机 SQLite 提供，尚无多设备共享目录/自动拉取。
 
+## 验收与边界
+`npm test` 是独立测试；有已安装宿主时 `V10_TEST_HOST` 环境变量开启迁移回滚测试。Windows 可运行：
 ```powershell
-node D:\DotChat-Studio\studio.cjs workspace enable-pointer D:\Dot-super\data\studio-v9-workspace <session-id> --confirm-agent-access
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-windows.ps1 -HostRoot 'C:\Users\admin\Dot-super'
 ```
-
-只有在当前本地历史与 SQLite 记录一致、无待同步事件且远端 revision 确认时，下一轮使用简短 Git 引用 + 当前任务，并保留原路由标记。若条件不满足，自动降级原本安全上下文，不重新派发已提交任务。UI 也可关闭引用模式。新增本地状态不会自动上传。
-
-独立工作区 CLI 另有 init/create/rename/archive/search/fork/pointer/disable-pointer（参见 DEVELOPMENT.md）。
-
-## 验证
-```powershell
-npm test
-node tests/workspace/v71-host-test.cjs D:\Dot-super
-node tests/workspace/v71-zip-regression.cjs D:\Dot-super
-```
-通过本地临时 Git、真实 HTTP 入口和模拟远端/新代理恢复测试；Windows PowerShell 真机测试待运行。真实 Shell 默认关闭，需要从用户自己的本机 PowerShell 启动设置 DOT_STUDIO_SHELL=1、在 Studio 终端勾选并输入本机显示的随机启用码。不得让代理自动执行，控制台不是 OS 沙箱。
-
-## 开发
-先读 PROJECT.md 和 AGENTS.md；查看 DEVELOPMENT.md、ARCHITECTURE.md、KNOWN-ISSUES.md。只提交公开扩展，绝不提交用户数据或凭据。
+脚本默认不安装，-Install 必须先关闭宿主；真实账号验收见 [CURRENT](CURRENT.md)，只使用虚构数据。详见 [TEST-REPORT](TEST-REPORT.md)、[PERFORMANCE-REPORT](PERFORMANCE-REPORT.md)、[KNOWN-ISSUES](KNOWN-ISSUES.md)、[HANDOFF](HANDOFF.md)。
