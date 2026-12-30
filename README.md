@@ -25,6 +25,18 @@ node studio.cjs rollback "/c/Users/admin/Dot-super"
 ```
 这是恢复 V9 层；需要继续还原时明确执行 `rollback-v9`、`rollback-stable`。停止所有服务后操作。
 
+## 如果更新报 V9 source drift: server.mjs
+可能是曾运行过 `dot-bridge-check-v2.cjs --install` 的临时诊断插桩，也可能是其它本地修改。已有修复只识别该诊断的两种精确指纹（LF/Windows CRLF），不放宽任何原安装器源文件哈希。
+关闭客户端和 bridge 后，在开发仓库执行：
+```bash
+git pull --ff-only
+node studio.cjs doctor /c/Users/admin/Dot-super
+node studio.cjs update /c/Users/admin/Dot-super
+node studio.cjs verify /c/Users/admin/Dot-super
+```
+如 doctor 返回 `known-trace-v2-detach-required`，且 underlying 为 ready 或 v10-installed，update 会先在独立源码副本验证原有完整基线，再只解除已知诊断并正常更新。两份源文件、诊断备份保存在宿主 `data/studio-v6-backup/bridge-check-v2-detached-*`，日志、聊天、SQLite 和私库不动。更新后如还需要诊断，可用此前本机脚本重新 --install；不要尝试把旧源码直接覆盖到 V10。
+如果仍报 drift，不要删备份、不要强制恢复，运行 `node studio.cjs trace-status /c/Users/admin/Dot-super`，仅返回脱敏布尔值及长度，不会输出原始源码、凭据或日志。若早已执行旧脚本 --undo，直接按普通更新无需再解除。
+
 ## 日常使用
 1. 用原来的方式启动客户端。右侧工作区 → 对话 → V10 设置；第一次选择**仅本地**或自己的已授权 PRIVATE 仓库。默认本地。只有授权后台同步后，新收录会话才同步；旧会话须单独同意。真实私库同步须本机 Git/gh 登陆有权访问。
 2. 自动识别模式下登记你常用的项目（每行 `项目ID: 别名1, 别名2`，如 `materials: BaTiO3, 铁电储能`）。空对话立即建立独立分支；第一条人类消息唯一命中别名时固定项目。没命中/多项目冲突时独立隔离，也可发送前选登记好的项目。不会拿助手文本或附件重新绑定。
